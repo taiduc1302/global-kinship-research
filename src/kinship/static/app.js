@@ -302,6 +302,8 @@ function createCatalogComparison(record, article) {
       for (const signal of result.signals || []) {
         appendText(output, `${signal.type}: ${signal.interpretation}`, 'p', 'detail-ref');
       }
+      const groups = result.existing_independent_source_groups;
+      appendText(output, `Independent source groups already cited for this person in your case: ${groups.length ? `${groups.length} (${groups.join(', ')})` : 'none'}.`, 'p', 'detail-ref');
       appendText(output, `Independent source groups added: ${result.new_independent_source_count}. No identity or family relationship was confirmed.`, 'p', 'small-note');
     } catch (error) {
       output.replaceChildren(make('p', 'small-note', `Comparison unavailable: ${error.message}`));

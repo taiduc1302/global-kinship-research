@@ -116,6 +116,21 @@ class ComparePanelTests(unittest.TestCase):
         self.assertEqual((result["before"], result["after"]), (2, 0))
         self.assertEqual(result["names"][0], "Entirely Different Person")
 
+    def test_result_shows_the_source_groups_already_cited(self):
+        texts = self.scenario("""
+          const text = {};
+          for (const id of ['P1', 'P2', 'P3']) text[id] = await compare(openPanel(), id);
+          const bare = JSON.parse(JSON.stringify(run('state.case'))); bare.claims = [];
+          await run('useCase')(bare, 'No claims');
+          text.none = await compare(openPanel(), 'P2');
+          return text;""")
+        self.assertIn("Independent source groups already cited for this person in your case: 2 (G1, G2).", texts["P2"])
+        self.assertIn("already cited for this person in your case: 2 (G1, G2).", texts["P1"])
+        self.assertIn("already cited for this person in your case: 1 (G2).", texts["P3"])
+        self.assertIn("already cited for this person in your case: none.", texts["none"])
+        for text in texts.values():
+            self.assertIn("Independent source groups added: 0.", text)
+
 
 if __name__ == "__main__":
     unittest.main()
