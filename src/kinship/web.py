@@ -187,7 +187,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 if not isinstance(claims, list) or not isinstance(artifacts, list):
                     raise ValueError("Case claims and artifacts must be lists")
                 claim_ids = {art_id for claim in claims if isinstance(claim, dict)
-                             and claim.get("subject_id") == person_id
+                             and person_id in (claim.get("subject_id"), claim.get("object_id"))
                              for art_id in (claim.get("artifact_ids") if isinstance(claim.get("artifact_ids"), list) else [])}
                 groups = [art.get("independence_group") for art in artifacts
                           if isinstance(art, dict) and art.get("id") in claim_ids

@@ -258,6 +258,19 @@ class HTTPArchiveSearchTests(unittest.TestCase):
         self.assertEqual(result["new_independent_source_count"], 0)
         self.assertEqual(result["signals"][0]["type"], "literal_name_mention")
 
+    def test_http_comparison_counts_evidence_for_both_people_of_a_relationship(self):
+        from kinship.online import _normalize
+        _, demo = self.request("/api/demo")
+        record = _normalize({"id": "https://www.loc.gov/item/synthetic-compare/", "title": "Sample"})
+        # P1 is the subject and P2 the object of claim C1; P3 has a claim of its own.
+        for person_id, groups in [("P1", ["G1", "G2"]), ("P2", ["G1", "G2"]), ("P3", ["G2"])]:
+            with self.subTest(person_id=person_id):
+                status, result = self.request("/api/compare-catalog-lead", {
+                    "case": demo["case"], "person_id": person_id, "record": record})
+                self.assertEqual(status, 200, result)
+                self.assertEqual(result["existing_independent_source_groups"], groups)
+                self.assertEqual(result["new_independent_source_count"], 0)
+
     def test_http_comparison_rejects_unknown_person_and_forged_source(self):
         from kinship.online import _normalize
         _, demo = self.request("/api/demo")
