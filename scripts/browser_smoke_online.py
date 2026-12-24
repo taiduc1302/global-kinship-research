@@ -26,11 +26,13 @@ class SyntheticCatalog:
     def __call__(self, url):
         self.requests.append(url)
         if "NoResult" in url:
-            return {"results": [], "pagination": {"total": 0}}
+            return {"results": [], "pagination": {"of": 0, "total": 0}}
         if "RateLimit" in url:
             raise ArchiveSearchError("provider_rate_limited", "Archive rate limit reached", 429)
+        if "HumanCheck" in url:
+            raise ArchiveSearchError("provider_challenge", "Library of Congress is asking visitors to confirm that they are human", 503)
         return {"results": [{"id": "https://www.loc.gov/item/fictional-123/", "title": "Synthetic catalog manuscript", "date": "1901"}],
-                "pagination": {"total": 16, "next": "sp=2"}}
+                "pagination": {"of": 16, "total": 2, "next": "sp=2"}}
 
 
 def main():
@@ -50,6 +52,7 @@ def main():
                 for width, height in ((1440, 900), (390, 844)):
                     page = browser.new_page(viewport={"width": width, "height": height})
                     errors = []
+                    server.archive_client = LibraryOfCongressSearch(fetch=catalog, interval=0)
                     page.on("pageerror", lambda e: errors.append(str(e)))
 
                     def backend(source, args):
@@ -96,6 +99,7 @@ def main():
                     assert len(catalog.requests) == before + 1
                     assert page.locator("#online-results .online-result").count() == 1
                     assert "catalog leads" in page.locator("#online-search-status").inner_text()
+                    assert "provider reports 16 indexed items" in page.locator("#online-search-status").inner_text()
                     assert page.locator("#online-results a").get_attribute("href") == "https://www.loc.gov/item/fictional-123/"
                     page.locator("#online-results .online-compare").click()
                     page.locator(".catalog-compare-panel select").first.wait_for(timeout=4000)
@@ -117,10 +121,21 @@ def main():
                     page.locator("#online-submit").click()
                     page.get_by_text("Search failed, not zero matches").wait_for(timeout=5000)
                     assert "rate limit" in page.locator("#online-search-status").inner_text().lower()
+                    server.archive_client = LibraryOfCongressSearch(fetch=catalog, interval=0)  # a refusal pauses the client
+                    page.locator("#online-name").fill("HumanCheck")
+                    page.locator("#online-submit").click()
+                    page.get_by_text("Retry after 10 minutes").wait_for(timeout=5000)
+                    assert "confirm that they are human" in page.locator("#online-search-status").inner_text()
+                    link = page.get_by_role("link", name="Open this search at the Library of Congress")
+                    assert link.get_attribute("href") == "https://www.loc.gov/manuscripts/?q=HumanCheck"
+                    sent = len(catalog.requests)
+                    page.locator("#online-submit").click()
+                    page.get_by_text("no new one is sent yet").wait_for(timeout=5000)
+                    assert len(catalog.requests) == sent, "a request was sent during the pause"
                     assert not errors, errors
                     overflow = page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
                     assert not overflow, f"Horizontal overflow at {width}"
-                    print(f"PASS online pilot view {width}x{height}; explicit external request, results, paging, empty and 429")
+                    print(f"PASS online pilot view {width}x{height}; explicit external request, results, paging, empty, 429 and human check")
                     page.close()
             finally:
                 browser.close()

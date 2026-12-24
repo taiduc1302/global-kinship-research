@@ -1,6 +1,7 @@
 """Offline tests for approved archive metadata search and zero-leak invariants."""
 from __future__ import annotations
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
 import sys
@@ -12,7 +13,7 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from kinship.online import (ArchiveSearchError, LibraryOfCongressSearch,
-                            _NoRedirect, _normalize_response)
+                            _NoRedirect, _normalize_response, _transport)
 from kinship.web import Workbench
 
 
@@ -25,7 +26,9 @@ EXAMPLE = {
         {"id": "https://malicious.example/secret", "title": "Do not render this external URL"},
         {"id": "https://www.loc.gov/item/2024000002/", "title": "Second synthetic item"},
     ],
-    "pagination": {"total": 14, "next": "https://www.loc.gov/manuscripts/?sp=2"},
+    # as documented: "of" counts the items, "total" the pages
+    "pagination": {"current": 1, "from": 1, "to": 10, "of": 14, "total": 2, "perpage": 10,
+                   "previous": None, "next": "https://www.loc.gov/manuscripts/?sp=2"},
 }
 
 
@@ -52,6 +55,66 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(result["results"][0]["record_url"], "https://www.loc.gov/item/2024000001/")
         self.assertEqual(result["omitted_unusable_or_duplicate_rows"], 2)
         self.assertTrue(result["pagination"]["has_next"])
+        self.assertEqual(result["pagination"]["total"], 14, "items, not pages")
+
+    def test_human_check_is_named_paused_and_left_to_the_person(self):
+        # The Library may answer with its "are you human" page (seen live: 403, cf-mitigated: challenge).
+        class HumanCheck(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(403)
+                self.send_header("Content-Type", "text/html; charset=UTF-8")
+                self.send_header("Cf-Mitigated", "challenge")
+                self.end_headers()
+                self.wfile.write(b"<html>Just a moment...</html>")
+
+            def log_message(self, fmt, *args):
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), HumanCheck)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        now = [50.]
+        calls = []
+
+        def fetch(url):
+            calls.append(url)
+            return _transport(f"http://127.0.0.1:{server.server_port}/")
+        client = LibraryOfCongressSearch(fetch=fetch, clock=lambda: now[0], interval=5)
+        try:
+            with self.assertRaises(ArchiveSearchError) as ctx:
+                client.search(name="lighthouse", place="Maine", start_year=1880, end_year=1900, consent=True)
+            answer = ctx.exception.as_dict()
+            self.assertEqual(answer["code"], "provider_challenge")
+            self.assertFalse(answer["record_search_executed"])
+            self.assertEqual(answer["retry_after_seconds"], 600)
+            self.assertEqual(answer["open_in_browser_url"],
+                             "https://www.loc.gov/manuscripts/?q=lighthouse+Maine&dates=1880%2F1900")
+            now[0] += 599
+            with self.assertRaises(ArchiveSearchError) as ctx:
+                client.search(name="lighthouse", consent=True)
+            self.assertEqual((ctx.exception.code, ctx.exception.retry_after), ("rate_limited", 1))
+            self.assertEqual(len(calls), 1, "nothing is sent during the pause")
+            now[0] += 1
+            with self.assertRaises(ArchiveSearchError):
+                client.search(name="lighthouse", consent=True)
+            self.assertEqual(len(calls), 2)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_rate_limit_answer_pauses_for_the_published_hour(self):
+        now = [0.]
+        calls = []
+
+        def fetch(url):
+            calls.append(url)
+            raise ArchiveSearchError("provider_rate_limited", "Archive rate limit reached; retry later", 429)
+        client = LibraryOfCongressSearch(fetch=fetch, clock=lambda: now[0], interval=0)
+        for later, expected_calls in ((0, 1), (3599, 1), (3600, 2)):
+            now[0] = later
+            with self.assertRaises(ArchiveSearchError) as ctx:
+                client.search(name="lighthouse", consent=True)
+            self.assertEqual(len(calls), expected_calls)
+            self.assertIsNone(ctx.exception.browser_url)
 
     def test_explicit_consent_required_before_any_request(self):
         calls = []
@@ -91,7 +154,7 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
     def test_empty_results_not_confused_with_provider_error(self):
-        client = LibraryOfCongressSearch(fetch=lambda url: {"results": [], "pagination": {"total": 0}}, interval=0)
+        client = LibraryOfCongressSearch(fetch=lambda url: {"results": [], "pagination": {"of": 0, "total": 0}}, interval=0)
         self.assertEqual(client.search(name="fictional name", consent=True)["status"], "no_results")
         invalid = LibraryOfCongressSearch(fetch=lambda url: {"error": "temporarily unavailable"}, interval=0)
         with self.assertRaises(ArchiveSearchError) as ctx:
