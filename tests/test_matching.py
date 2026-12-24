@@ -50,5 +50,34 @@ class MatchingTests(unittest.TestCase):
         self.assertFalse(x["identity_verified"])
         self.assertNotIn("birth", x)
 
+    def signal_for(self, name, title):
+        return compare_catalog_lead({"id": "P1", "names": [{"original": name}]},
+                                    dict(RECORD, title_as_cataloged=title))["signals"][0]
+
+    def test_part_of_an_ordinary_word_is_not_a_name(self):
+        for name, title in [("An", "Annual reports of the Library"), ("Li", "Annual reports of the Library"),
+                            ("Ann", "Annual report"), ("AN", "Annual report"), ("Ha", "Hà Nội and Hải Phòng maps"),
+                            ("An", "An\u0303o Nuevo"), ("Ким", "Кимоно"), ("An", "Urban plan, 1901an")]:
+            with self.subTest(name=name, title=title):
+                self.assertEqual(self.signal_for(name, title)["type"], "name_not_present_in_catalog_fields")
+
+    def test_whole_name_is_still_found(self):
+        for name, title in [("An", "Annual letters of An, 1901"), ("Li", "Li's papers"), ("Li", "(Li)"),
+                            ("Nguyễn Văn An", "Papers;Nguyễn Văn An"), ("An", "金An"), ("Ким", "Письма (Ким)")]:
+            with self.subTest(name=name, title=title):
+                self.assertEqual(self.signal_for(name, title)["type"], "literal_name_mention")
+        self.assertEqual(self.signal_for("An", "ANNUAL LETTERS OF AN")["type"], "casefold_name_mention")
+
+    def test_name_in_text_without_spaces_is_found_and_the_doubt_is_said(self):
+        for name, title in [("李明", "清代李明家譜"), ("阮文安", "阮文安傳"), ("김하늘", "김하늘의 편지"),
+                            ("やまだ", "これはやまだのてがみ"), ("สมชาย", "จดหมายของสมชายถึงแม่")]:
+            with self.subTest(name=name, title=title):
+                signal = self.signal_for(name, title)
+                self.assertEqual(signal["type"], "literal_name_mention")
+                self.assertIn("may be part of a longer", signal["interpretation"])
+        self.assertNotIn("may be part of a longer", self.signal_for("李明", "李明 家譜")["interpretation"])
+        # A vowel sign that follows changes the last letter of the name.
+        self.assertEqual(self.signal_for("สมชาย", "สมชายี")["type"], "name_not_present_in_catalog_fields")
+
 if __name__ == "__main__":
     unittest.main()

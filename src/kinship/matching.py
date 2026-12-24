@@ -10,6 +10,10 @@ from collections.abc import Mapping
 import unicodedata
 
 MAX_NAME_LENGTH = 256
+# Scripts written without spaces between words, and Hangul, where particles are attached to the name. The limits of
+# a name cannot be seen there. Beginnings of the Unicode character names.
+_NO_WORD_LIMITS = ("CJK", "IDEOGRAPHIC", "HIRAGANA", "KATAKANA", "HALFWIDTH KATAKANA", "BOPOMOFO", "HANGUL",
+                   "HALFWIDTH HANGUL", "THAI", "LAO", "KHMER", "MYANMAR", "TIBETAN", "YI SYLLABLE")
 
 
 def _clean(value: object) -> str:
@@ -18,6 +22,39 @@ def _clean(value: object) -> str:
 
 def _fold(value: str) -> str:
     return unicodedata.normalize("NFC", _clean(value)).casefold()
+
+
+def _is_word(char: str) -> bool:
+    return unicodedata.category(char)[0] in "LMN"
+
+
+def _changes_letter(char: str) -> bool:
+    """A mark that belongs to the letter before it; variation selectors only choose the shape of a character."""
+    return unicodedata.category(char)[0] == "M" and "VARIATION SELECTOR" not in unicodedata.name(char, "")
+
+
+def _mention(name: str, text: str) -> str | None:
+    """"whole" if the name stands alone in the text, "unclear" if its script does not show where a name ends,
+    None if it is absent or only a part of other words."""
+    found = None
+    at = text.find(name)
+    while at >= 0:
+        end = at + len(name)
+        joined = unclear = False
+        if end < len(text) and _changes_letter(text[end]):
+            joined = True
+        for edge, neighbour in ((name[0], text[at - 1:at]), (name[-1], text[end:end + 1])):
+            if neighbour and _is_word(edge) and _is_word(neighbour):
+                if unicodedata.name(edge, "").startswith(_NO_WORD_LIMITS):
+                    unclear = True
+                elif not unicodedata.name(neighbour, "").startswith(_NO_WORD_LIMITS):
+                    joined = True
+        if not joined and not unclear:
+            return "whole"
+        if not joined:
+            found = "unclear"
+        at = text.find(name, at + 1)
+    return found
 
 
 def _person_names(person: Mapping) -> list[str]:
@@ -68,14 +105,20 @@ def compare_catalog_lead(person: Mapping, record: Mapping,
     haystack = [title, contributor]
     signals = []
     for name in names:
-        literal = any(name in candidate for candidate in haystack)
-        casefold = any(_fold(name) in _fold(candidate) for candidate in haystack if candidate)
+        literal = {_mention(name, candidate) for candidate in haystack} - {None}
+        casefold = {_mention(_fold(name), _fold(candidate)) for candidate in haystack} - {None}
         if literal:
-            signals.append({"type": "literal_name_mention", "name_as_supplied": name,
-                            "interpretation": "Catalog metadata contains the supplied name; person identity is unverified"})
+            signal = {"type": "literal_name_mention", "name_as_supplied": name,
+                      "interpretation": "Catalog metadata contains the supplied name; person identity is unverified"}
         elif casefold:
-            signals.append({"type": "casefold_name_mention", "name_as_supplied": name,
-                            "interpretation": "Case-insensitive catalog mention only; inspect original script"})
+            signal = {"type": "casefold_name_mention", "name_as_supplied": name,
+                      "interpretation": "Case-insensitive catalog mention only; inspect original script"}
+        else:
+            continue
+        if "whole" not in (literal or casefold):
+            signal["interpretation"] += ("; this script does not show where a name ends, so it may be part of a "
+                                         "longer name or word")
+        signals.append(signal)
     if not signals:
         signals.append({"type": "name_not_present_in_catalog_fields",
                         "interpretation": "No literal supplied-name mention; search query relevance may be indirect"})
