@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Browser workbench | **Implemented** | Accessible from `127.0.0.1`; no cloud hosting, accounts or database |
 | Search people / artifacts / claims | **Implemented** | Local case only, text search and safe Latin accent folding |
-| Library of Congress external catalog pilot | **Offline-tested; live acceptance pending** | Explicit HTTPS/consent, metadata-only, fixed provider, not a global ancestor registry |
+| Library of Congress external catalog pilot | **Offline-tested; no live result yet** | Explicit HTTPS/consent, metadata-only, fixed provider, not a global ancestor registry. The first live request met the archive's "are you human" page ([details](docs/ARCHIVE_PILOT.md)); the workbench then offers the same search as a link |
 | Source inspector / proof-group links | **Implemented** | Shows citations, copied source groups, claim links, verbatim names |
 | Regional source directory | **11 profiles** | Ex-USSR, Vietnam, Korea, China, Japan, Taiwan, Philippines, Thailand, Indonesia, Malaysia, India; links must be checked at use time |
 | Research assistant | **Implemented** | Offline route by default; optional local OpenAI-compatible model with real read-only tool calls |
@@ -37,7 +37,7 @@ The interface contains **synthetic sample records only**, until you open a priva
 
 1. In GitHub, open **Code → Download ZIP** and extract the repository on your computer.
 2. If Python 3.10+ is installed, double-click **`scripts/Launch-Global-Kinship.cmd`**.
-3. The browser opens at `http://127.0.0.1:8765`. Keep the launcher window open while using the workbench.
+3. The browser opens at `http://127.0.0.1:8765`, or at the next free port if another program uses that one; the launcher window shows the address. Keep the launcher window open while using the workbench.
 
 No Python packages need to be downloaded for the default workbench. The `Launch-Global-Kinship.cmd` file is plain text you can inspect before running. It is optional; developers can use the CLI directly.
 
@@ -116,7 +116,7 @@ node --check src/kinship/static/app.js
 node --check src/kinship/static/family.js
 ```
 
-All tests use synthetic cases. Real Windows launch, external AI calls, real archive searching and third-party GEDCOM interoperability require separate verification. **No GitHub Actions were added.**
+All tests use synthetic cases. The Windows launcher has its own test, which runs on Windows only. External AI calls, real archive searching and third-party GEDCOM interoperability require separate verification. **No GitHub Actions were added.**
 
 ## Regional archive connector readiness and source comparison
 
