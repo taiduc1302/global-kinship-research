@@ -55,14 +55,35 @@ class MatchingTests(unittest.TestCase):
                                     dict(RECORD, title_as_cataloged=title))["signals"][0]
 
     def test_part_of_an_ordinary_word_is_not_a_name(self):
-        for name, title in [("An", "Annual reports of the Library"), ("Li", "Annual reports of the Library"),
-                            ("Ann", "Annual report"), ("AN", "Annual report"), ("Ha", "Hà Nội and Hải Phòng maps"),
-                            ("An", "An\u0303o Nuevo"), ("Ким", "Кимоно"), ("An", "Urban plan, 1901an")]:
+        for name, title, words in [
+                ("An", "Annual reports of the Library", "Annual"), ("Li", "Annual reports of the Library", "Library"),
+                ("Ann", "Annual report", "Annual"), ("AN", "Annual report", "Annual"), ("Ким", "Кимоно", "Кимоно"),
+                ("An", "Urban plan, 1901an", "Urban, plan, 1901an")]:
+            with self.subTest(name=name, title=title):
+                signal = self.signal_for(name, title)
+                self.assertEqual(signal["type"], "name_only_inside_longer_words")
+                self.assertIn(f"stands only inside {words}. ", signal["interpretation"])
+        for name, title in [("Ha", "Hà Nội and Hải Phòng maps"), ("An", "An\u0303o Nuevo")]:  # other letters
             with self.subTest(name=name, title=title):
                 self.assertEqual(self.signal_for(name, title)["type"], "name_not_present_in_catalog_fields")
 
+    def test_another_form_of_the_name_is_not_passed_over_in_silence(self):
+        for name, title, word in [
+                ("Иванов", "Письма Иванова", "Иванова"), ("Ким", "Архив Кима", "Кима"),
+                ("Ivanov", "Pis\u02b9ma Ivanova", "Ivanova"), ("Gogol", "Gogol\u02b9, Nikolaĭ", "Gogol\u02b9"),
+                ("Smith", "The Smiths of Virginia", "Smiths"), ("محمد", "رسائل ومحمد", "ومحمد"),
+                ("محمد", "رسائل محمد\u064c", "محمد\u064c"), ("Lê An", "Thơ Lê Anh", "Lê Anh")]:
+            with self.subTest(name=name, title=title):
+                signal = self.signal_for(name, title)
+                self.assertEqual(signal["type"], "name_only_inside_longer_words")
+                self.assertIn(f"stands only inside {word}. ", signal["interpretation"])
+
+    def test_long_list_of_words_says_how_many_more(self):
+        signal = self.signal_for("An", "Annual Angel Ankle Andes Antique Anchor Anthem")
+        self.assertIn("Annual, Angel, Ankle, Andes, Antique and 2 more.", signal["interpretation"])
+
     def test_whole_name_is_still_found(self):
-        for name, title in [("An", "Annual letters of An, 1901"), ("Li", "Li's papers"), ("Li", "(Li)"),
+        for name, title in [("An", "Annual letters of An, 1901"), ("Li", "Li's papers"), ("Li", "Li\u02bcs papers"), ("Li", "(Li)"),
                             ("Nguyễn Văn An", "Papers;Nguyễn Văn An"), ("An", "金An"), ("Ким", "Письма (Ким)")]:
             with self.subTest(name=name, title=title):
                 self.assertEqual(self.signal_for(name, title)["type"], "literal_name_mention")
@@ -77,7 +98,7 @@ class MatchingTests(unittest.TestCase):
                 self.assertIn("may be part of a longer", signal["interpretation"])
         self.assertNotIn("may be part of a longer", self.signal_for("李明", "李明 家譜")["interpretation"])
         # A vowel sign that follows changes the last letter of the name.
-        self.assertEqual(self.signal_for("สมชาย", "สมชายี")["type"], "name_not_present_in_catalog_fields")
+        self.assertEqual(self.signal_for("สมชาย", "สมชายี")["type"], "name_only_inside_longer_words")
 
 if __name__ == "__main__":
     unittest.main()

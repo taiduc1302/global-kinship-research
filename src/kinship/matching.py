@@ -25,7 +25,8 @@ def _fold(value: str) -> str:
 
 
 def _is_word(char: str) -> bool:
-    return unicodedata.category(char)[0] in "LMN"
+    # U+02BC is an apostrophe that Unicode calls a letter; it ends a word like the other apostrophes.
+    return unicodedata.category(char)[0] in "LMN" and char != "\u02bc"
 
 
 def _changes_letter(char: str) -> bool:
@@ -35,7 +36,7 @@ def _changes_letter(char: str) -> bool:
 
 def _mention(name: str, text: str) -> str | None:
     """"whole" if the name stands alone in the text, "unclear" if its script does not show where a name ends,
-    None if it is absent or only a part of other words."""
+    None if it is absent or only inside other words (see _words_around)."""
     found = None
     at = text.find(name)
     while at >= 0:
@@ -55,6 +56,20 @@ def _mention(name: str, text: str) -> str | None:
             found = "unclear"
         at = text.find(name, at + 1)
     return found
+
+
+def _words_around(name: str, text: str) -> list[str]:
+    """The words of the text that contain the name: an inflected form ("Иванова") or an unrelated word ("Annual").
+    Only a person can tell which."""
+    folded, wanted = _fold(text), _fold(name)
+    words = unicodedata.normalize("NFC", _clean(text)).split(" ")
+    found = []
+    at = folded.find(wanted)
+    while at >= 0:
+        last = folded.count(" ", 0, at + len(wanted)) + 1
+        found.append(" ".join(words[folded.count(" ", 0, at):last]).strip(".,;:!?()[]\"'«»“”„"))
+        at = folded.find(wanted, at + 1)
+    return list(dict.fromkeys(found))
 
 
 def _person_names(person: Mapping) -> list[str]:
@@ -114,6 +129,13 @@ def compare_catalog_lead(person: Mapping, record: Mapping,
             signal = {"type": "casefold_name_mention", "name_as_supplied": name,
                       "interpretation": "Case-insensitive catalog mention only; inspect original script"}
         else:
+            inside = list(dict.fromkeys(word for field in haystack for word in _words_around(name, field)))
+            if inside:
+                more = f" and {len(inside) - 5} more" if len(inside) > 5 else ""
+                signals.append({"type": "name_only_inside_longer_words", "name_as_supplied": name,
+                                "interpretation": f"Not counted as a mention: '{name}' stands only inside "
+                                                  f"{', '.join(inside[:5])}{more}. This may be another form of the "
+                                                  "name or an unrelated word; read the catalog entry"})
             continue
         if "whole" not in (literal or casefold):
             signal["interpretation"] += ("; this script does not show where a name ends, so it may be part of a "
