@@ -105,6 +105,11 @@ def _item_url(value) -> str | None:
         return None
 
 
+def _source_id(url: str) -> str:
+    """The ID of a catalog item in a case; it follows from the item's address and nothing else."""
+    return "LOC-" + sha256(url.encode("utf-8")).hexdigest()[:16]
+
+
 def _normalize(row: dict) -> dict | None:
     if not isinstance(row, dict):
         return None
@@ -115,7 +120,7 @@ def _normalize(row: dict) -> dict | None:
     return {
         "provider_id": PROVIDER_ID,
         "record_id": url, "record_url": url,
-        "source_id": "LOC-" + sha256(url.encode("utf-8")).hexdigest()[:16],
+        "source_id": _source_id(url),
         "title_as_cataloged": title,
         "date_as_cataloged": _plain(row.get("date")) or None,
         "location_as_cataloged": _plain(row.get("location")) or None,

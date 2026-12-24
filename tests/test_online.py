@@ -280,8 +280,11 @@ class HTTPArchiveSearchTests(unittest.TestCase):
             ("missing", record),
             (case["people"][0]["id"], dict(record, record_url="https://evil.example/item/secret")),
             (case["people"][0]["id"], dict(record, identity_verified=True)),
+            (case["people"][0]["id"], dict(record, source_id="LOC-0123456789abcdef")),
+            (case["people"][0]["id"], {k: v for k, v in record.items() if k != "source_id"}),
         ]:
-            with self.subTest(person_id=person_id, record_url=candidate.get("record_url")):
+            with self.subTest(person_id=person_id, record_url=candidate.get("record_url"),
+                              source_id=candidate.get("source_id")):
                 status, body = self.request("/api/compare-catalog-lead", {
                     "case": case, "person_id": person_id, "record": candidate})
                 self.assertEqual(status, 400, body)

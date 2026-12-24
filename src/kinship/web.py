@@ -10,7 +10,7 @@ import socket
 
 from kinship.agent import OpenAICompatibleClient, ResearchAgent
 from kinship.gedcom import import_gedcom
-from kinship.online import ArchiveSearchError, LibraryOfCongressSearch, COLLECTIONS, _item_url
+from kinship.online import ArchiveSearchError, LibraryOfCongressSearch, COLLECTIONS, _item_url, _source_id
 from kinship.matching import compare_catalog_lead
 from kinship.graph import relationship_graph
 from kinship.audit import audit_case
@@ -174,7 +174,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 # never claim an arbitrary link is an official catalog record.
                 canonical = _item_url(record.get("record_url"))
                 if (record.get("provider_id") != "loc" or canonical is None
-                        or canonical != record.get("record_id") or canonical != record.get("record_url")):
+                        or canonical != record.get("record_id") or canonical != record.get("record_url")
+                        or record.get("source_id") != _source_id(canonical)):
                     raise ValueError("Only well-formed Library of Congress catalog leads are supported")
                 people = case.get("people")
                 if not isinstance(people, list):
