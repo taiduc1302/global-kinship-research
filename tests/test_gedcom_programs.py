@@ -44,6 +44,7 @@ TREE = """0 @I1@ INDI
 1 TITL Invented parish register
 0 TRLR
 """
+OWN = "; a tag that begins with _ is data of the program that wrote the file"
 CITED = "2 SOUR @S1@\n3 PAGE 12\n"
 
 PROGRAMS = {
@@ -51,7 +52,8 @@ PROGRAMS = {
         seen_in="github.com/gramps-project/gramps gramps/plugins/export/exportgedcom.py, _header and _submitter",
         head="1 SOUR Gramps\n2 VERS 5.1.2\n2 NAME Gramps\n1 DATE 11 MAY 2020\n2 TIME 22:20:56\n1 SUBM @SUBM@\n"
              "1 FILE /home/test/invented.ged\n1 COPR Copyright (c) 2020 .\n1 GEDC\n2 VERS 5.5.1\n"
-             "2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n1 LANG English\n0 @SUBM@ SUBM\n1 NAME Not Provided\n"),
+             "2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n1 LANG English\n0 @SUBM@ SUBM\n1 NAME Not Provided\n",
+        notes=["Left out whole records: 1 SUBM"]),
     "webtrees 2.2": dict(
         seen_in="github.com/fisharebest/webtrees app/Services/GedcomExportService.php, createHeader and export",
         head="1 SOUR webtrees\n2 NAME webtrees\n2 VERS 2.2.6\n1 DEST DISKETTE\n1 DATE 01 NOV 2026\n2 TIME 13:29:57\n"
@@ -67,14 +69,15 @@ PROGRAMS = {
         seen_in="github.com/rodoslovje/ged-merge src/__fixtures__/corpus/reunion-5.5.1-utf8.ged",
         head="1 SOUR Reunion\n2 VERS V14.0\n2 CORP Leister Productions\n1 DEST Reunion\n1 DATE 30 APR 2026\n"
              "1 SUBM @SUB1@\n1 FILE invented\n1 GEDC\n2 VERS 5.5.1\n2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n",
-        end="0 @SUB1@ SUBM\n1 NAME Not Provided\n", newline="\r"),
+        end="0 @SUB1@ SUBM\n1 NAME Not Provided\n", newline="\r",
+        notes=["Left out whole records: 1 SUBM"]),
     "RootsMagic 7": dict(
         seen_in="github.com/johnandrea/readgedcom samples/various-events.ged",
         head="1 SOUR RootsMagic\n2 NAME RootsMagic\n2 VERS 7.6.5.0\n1 FILE invented.ged\n1 GEDC\n2 VERS 5.5.1\n"
              "2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n1 SUBM @SUB1@\n0 @SUB1@ SUBM\n1 NAME Not Provided\n",
         end="0 _EVDEF invented event\n1 TYPE P\n1 TITL invented event\n1 ABBR invented\n1 SENT Invented Event\n"
             "1 PLAC Y\n1 DATE Y\n1 DESC Y\n0 _EVDEF second event\n1 TYPE P\n1 TITL second event\n",
-        newline="\r\n", bom=True, notes=["Left out 2 _EVDEF records"]),
+        newline="\r\n", bom=True, notes=["Left out whole records: 2 _EVDEF, 1 SUBM" + OWN]),
     "Legacy 8": dict(
         seen_in="github.com/frizbog/gedcom4j sample/legacycustomtags.ged",
         head="1 SOUR Legacy\n2 VERS 8.0\n2 NAME Legacy (R)\n2 CORP Millennia Corp.\n3 ADDR PO Box 9410\n"
@@ -82,13 +85,14 @@ PROGRAMS = {
              "2 VERS 5.5.1\n2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n0 @S0@ SUBM\n1 NAME Not Provided\n",
         end="0 _PLAC_DEFN\n1 PLAC Nowhere-on-Test\n2 ABBR Nowhere\n0 _EVENT_DEFN Invented Service\n1 TYPE I\n"
             "1 TITL Invented Service\n1 _SEN1 [HeShe] served [onDate].\n",
-        newline="\r\n", notes=["Left out 1 _PLAC_DEFN record", "Left out 1 _EVENT_DEFN record"]),
+        newline="\r\n", notes=["Left out whole records: 1 SUBM, 1 _PLAC_DEFN, 1 _EVENT_DEFN" + OWN]),
     "Family Tree Maker for Mac 22": dict(
         seen_in="github.com/frizbog/gedcom4j sample/ftmcustomtags.ged",
         head="1 SOUR FTM\n2 VERS Family Tree Maker (22.2.5)\n2 NAME Family Tree Maker for Mac OS X\n"
              "2 CORP Ancestry.com\n3 ADDR 360 W 4800 N\n4 CONT Provo, UT 84604\n1 DEST GED55\n1 DATE 20 SEP 2016\n"
              "1 CHAR UTF-8\n1 SUBN @SUBMISSION@\n1 FILE invented.ged\n1 SUBM @SUBM@\n1 GEDC\n2 VERS 5.5.1\n"
-             "2 FORM LINEAGE-LINKED\n0 @SUBMISSION@ SUBN\n0 @SUBM@ SUBM\n1 NAME UNSPECIFIED\n"),
+             "2 FORM LINEAGE-LINKED\n0 @SUBMISSION@ SUBN\n0 @SUBM@ SUBM\n1 NAME UNSPECIFIED\n",
+        notes=["Left out whole records: 1 SUBN, 1 SUBM"]),
     "Ancestry.com": dict(
         seen_in="header: github.com/cmosher01/Gedcom-XY-Editor docs/AncestryCreatedCustomEvent_ID.ged; SOUR without a "
                 "source: an Ancestry export of 2024 in github.com/oh-kay-blanket/family-plot src/gedcoms",
@@ -96,7 +100,9 @@ PROGRAMS = {
              "2 _TREE Invented\n3 RIN 1\n3 _ENV prd\n2 CORP Ancestry.com\n3 ADDR 1300 West Traverse Parkway\n"
              "4 CONT Lehi, UT  84043\n4 CONT USA\n1 DATE 31 Oct 2026\n2 TIME 18:48:30\n1 GEDC\n2 VERS 5.5.1\n"
              "2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n0 @SUBM1@ SUBM\n1 NAME Ancestry.com Member Trees Submitter\n",
-        birth=CITED + "2 SOUR\n3 _APID 1,0::0\n", status="hypothesis", notes=["Left out 1 source citation"]),
+        birth=CITED + "2 SOUR\n3 _APID 1,0::0\n", status="hypothesis",
+        notes=["Left out 1 source citation without a source; a claim with such a citation stays a hypothesis",
+               "Left out whole records: 1 SUBM"]),
 }
 
 
@@ -140,16 +146,16 @@ class ProgramFileTests(unittest.TestCase):
                     ("parent_of", "GD-P3", "hypothesis"), ("parent_of", "GD-P3", "hypothesis"),
                     ("spouse_of", "GD-P2", "hypothesis")])
                 self.assertEqual([a["citation"] for a in case["artifacts"]], ["Invented parish register; PAGE 12"])
-                notes, expected = case["import_metadata"]["warnings"], program.get("notes", [])
-                self.assertEqual(len(notes), len(expected), notes)
-                for note, start in zip(notes, expected):
-                    self.assertTrue(note.startswith(start), note)
+                expected = program.get("notes", []) + [
+                    "Left out of the records of families (FAM), each with the lines under it: 1 MARR"]
+                self.assertEqual(case["import_metadata"]["warnings"], expected)
 
     def test_command_line_says_what_was_left_out(self):
         code, said, written = run_cli(written_by(PROGRAMS["RootsMagic 7"]))
         self.assertEqual((code, written), (0, True), said)
         self.assertIn("Imported 3 people", said)
-        self.assertIn("Left out 2 _EVDEF records", said)
+        self.assertIn("Note: Left out whole records: 2 _EVDEF, 1 SUBM", said)
+        self.assertIn("each with the lines under it: 1 MARR", said)
 
     def test_unknown_record_that_is_not_the_programs_own_is_refused(self):
         with self.assertRaisesRegex(ValueError, "Unsupported top-level record type PERSON"):

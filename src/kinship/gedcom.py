@@ -6,6 +6,7 @@ not documents opened or authenticated by this importer.
 """
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 import hashlib
 import re
@@ -101,11 +102,57 @@ def _records(text: str) -> list[Record]:
     return roots[1:-1]
 
 
+def _left_out(records: list[Record], used: set[int]) -> list[str]:
+    """Notes on every line of the file, except its header, that no part of the case was made from.
+
+    Only the topmost such line is counted; it stands for the lines under it. An empty SOUR names no source and is
+    counted by itself, wherever it stands.
+    """
+    whole: Counter[str] = Counter()
+    lines: dict[str, Counter[str]] = {}
+    empty_citations = 0
+
+    def look(node: Record, path: str, found: Counter[str]) -> None:
+        nonlocal empty_citations
+        for child in node.children:
+            if id(child) in used:
+                if child.tag in {"BIRT", "DEAT"} and child.value.strip().upper() not in {"", "Y"}:
+                    found[f"text on a {child.tag} line"] += 1
+                look(child, path + child.tag + ".", found)
+            elif child.tag == "SOUR" and not child.value.strip():
+                empty_citations += 1
+            else:
+                found[path + child.tag] += 1
+
+    for record in records:
+        if id(record) in used:
+            look(record, "", lines.setdefault(record.tag, Counter()))
+        else:
+            whole[record.tag] += 1
+
+    def listed(counts: Counter[str]) -> str:
+        return ", ".join(f"{count} {tag}" for tag, count in counts.most_common())
+
+    notes = []
+    if empty_citations:
+        notes.append(f"Left out {empty_citations} source citation{'s' if empty_citations > 1 else ''} without a "
+                     "source; a claim with such a citation stays a hypothesis")
+    if whole:
+        notes.append(f"Left out whole records: {listed(whole)}"
+                     + ("; a tag that begins with _ is data of the program that wrote the file"
+                        if any(tag.startswith("_") for tag in whole) else ""))
+    for tag, kind in (("INDI", "people"), ("FAM", "families"), ("SOUR", "sources")):
+        if lines.get(tag):
+            notes.append(f"Left out of the records of {kind} ({tag}), each with the lines under it: "
+                         f"{listed(lines[tag])}")
+    return notes
+
+
 def import_gedcom(text: str, *, case_id: str, question: str, region: str = "vietnam") -> dict:
     """Import source references and family structures without claiming proof.
 
     Returns a case with visibility=private, even for historical source GEDCOMs.
-    Unsupported facts and media are intentionally not imported; see warnings.
+    Unsupported facts and media are intentionally not imported; import_metadata.warnings counts them all.
     """
     if not isinstance(case_id, str) or not case_id.strip() or len(case_id) > 100:
         raise ValueError("A nonempty case_id (max 100 characters) is required")
@@ -115,10 +162,8 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
     get_profile(region)
     records = _records(text)
     record_by_xref: dict[str, Record] = {}
-    own_records: dict[str, int] = {}
     for item in records:
         if item.tag.startswith("_"):  # a program's own data, which 5.5.1 allows; other programs may skip it
-            own_records[item.tag] = own_records.get(item.tag, 0) + 1
             continue
         if item.tag not in {"INDI", "FAM", "SOUR", "SUBM", "SUBN", "NOTE", "OBJE", "REPO"}:
             raise ValueError(f"Unsupported top-level record type {item.tag}")
@@ -135,17 +180,31 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
     person_ids = {r.xref: "GD-P" + str(index) for index, r in enumerate(people_records, 1)}
     artifacts: list[dict] = []
     citations: dict[tuple[str, str], str] = {}
-    warnings: list[str] = []
-    unnamed_citations = 0
+    nameless: list[str] = []
+    used: set[int] = set()  # id() of each record and line that the case is made from; the rest goes into the notes
+
+    def use(*nodes: Record) -> None:
+        used.update(id(node) for node in nodes)
+
+    def use_text(node: Record) -> None:
+        use(node, *_children(node, "CONT"), *_children(node, "CONC"))
 
     def cite(node: Record) -> tuple[str, bool]:
         pointer = node.value.strip()
-        page = _text(_first(node, "PAGE"))
+        page_line = _first(node, "PAGE")
+        page = _text(page_line)
+        use(node)
+        if page_line:
+            use_text(page_line)
         if _XREF.fullmatch(pointer):
             source = record_by_xref.get(pointer)
             if source is None or source.tag != "SOUR":
                 raise ValueError(f"Missing GEDCOM source record {pointer}")
-            title = _text(_first(source, "TITL")) or _text(_first(source, "ABBR"))
+            title_line = next((line for line in (_first(source, "TITL"), _first(source, "ABBR")) if _text(line)), None)
+            title = _text(title_line)
+            use(source)
+            if title_line:
+                use_text(title_line)
             label = title or f"Unidentified GEDCOM source {pointer} (needs citation review)"
             group = "GEDCOM-SOURCE:" + pointer
             traceable = bool(title)
@@ -163,10 +222,8 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
         return citations[key], traceable
 
     def sources(node: Record) -> tuple[list[str], bool]:
-        nonlocal unnamed_citations
         nodes = _children(node, "SOUR")
         refs = [cite(n) for n in nodes if n.value.strip()]
-        unnamed_citations += len(nodes) - len(refs)
         return (list(dict.fromkeys(a for a, _ in refs)),
                 bool(refs) and len(refs) == len(nodes) and all(known for _, known in refs))
 
@@ -174,31 +231,40 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
     claims: list[dict] = []
 
     for record in people_records:
+        use(record)
         names = []
         for item in _children(record, "NAME"):
+            use_text(item)
             raw = _text(item)
             display = " ".join(raw.replace("/", "").split())
             if display:
                 names.append({"original": display, "gedcom_raw": raw})
+            for part in item.children:  # these repeat parts of the name; one that says something else is left out
+                if part.tag in {"GIVN", "SURN", "NPFX", "SPFX", "NSFX"} and set(_text(part).split()) <= set(display.split()):
+                    use_text(part)
         if not names:
             names = [{"original": "Unnamed individual (" + str(record.xref) + ")"}]
-            warnings.append(f"Individual {record.xref} has no name")
+            nameless.append(str(record.xref))
         death = _first(record, "DEAT")
         deceased = death is not None and (death.value.strip().upper() == "Y" or bool(_first(death, "DATE"))
                                           or bool(_first(death, "PLAC")))
-        sex = _text(_first(record, "SEX")).upper()
+        sex_line = _first(record, "SEX")
+        sex = _text(sex_line).upper()
         person = {"id": person_ids[record.xref], "names": names,
                   "living": False if deceased else None, "gedcom_xref": record.xref}
         if sex in {"M", "F", "U"}:
             person["sex"] = sex
+            use_text(sex_line)
         people.append(person)
         for tag, values in (("BIRT", (("DATE", "birth_date"), ("PLAC", "birth_place"))),
                             ("DEAT", (("DATE", "death_date"), ("PLAC", "other")))):
             for event in _children(record, tag):
+                use(event)
                 cited, traceable = sources(event)
                 for fact_tag, fact_type in values:
                     for fact in _children(event, fact_tag):
                         literal = _text(fact)
+                        use_text(fact)
                         if not literal:
                             continue
                         claims.append({"id": "GD-C" + str(len(claims) + 1),
@@ -206,21 +272,26 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
                                        "literal_value": ("Death place: " + literal if tag == "DEAT" and fact_tag == "PLAC" else literal),
                                        "status": "single-source" if cited and traceable else "hypothesis",
                                        "artifact_ids": cited, "notes": "Imported GEDCOM fact; verify against originals"})
-        if _first(record, "OBJE") or _first(record, "RESI"):
-            warnings.append(f"Media or residence details for {record.xref} were not imported")
-
+    memberships: set[tuple[str, str, str]] = set()
     for fam in families:
+        use(fam)
         parents = []
         for role in ("HUSB", "WIFE"):
             for item in _children(fam, role):
                 if item.value not in person_ids:
                     raise ValueError(f"Family {fam.xref} refers to missing parent {item.value}")
                 parents.append((person_ids[item.value], role))
+                memberships.add((item.value, "FAMS", str(fam.xref)))
         children = []
         for item in _children(fam, "CHIL"):
             if item.value not in person_ids:
                 raise ValueError(f"Family {fam.xref} refers to missing child {item.value}")
             children.append(person_ids[item.value])
+            memberships.add((item.value, "FAMC", str(fam.xref)))
+        if children or len(parents) == 2:
+            use(*_children(fam, "HUSB"), *_children(fam, "WIFE"))
+        if parents:
+            use(*_children(fam, "CHIL"))
         family_sources, _ = sources(fam)
         for parent_id, role in parents:
             for child_id in children:
@@ -235,18 +306,19 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
                            "notes": "GEDCOM family structure; marriage and dates not independently verified",
                            "gedcom_family": fam.xref})
 
-    left_out = [f"Left out {count} {tag} record{'s' if count > 1 else ''}: data of the program that wrote the file, "
-                "not part of GEDCOM" for tag, count in own_records.items()]
-    if unnamed_citations:
-        left_out.append(f"Left out {unnamed_citations} source citation{'s' if unnamed_citations > 1 else ''} without a "
-                        "source; the claims they stood under stay hypotheses")
-    warnings = left_out + warnings
+    for record in people_records:  # FAMS and FAMC repeat what the family record says; one that does not is left out
+        use(*(line for line in record.children if (record.xref, line.tag, line.value) in memberships))
+    notes = _left_out(records, used)
+    if nameless:
+        more = f" and {len(nameless) - 20} more" if len(nameless) > 20 else ""
+        notes.append(f"{len(nameless)} {'person has' if len(nameless) == 1 else 'people have'} no name in the file: "
+                     + ", ".join(nameless[:20]) + more)
     case = {"schema_version": "0.1", "case_id": case_id.strip(), "visibility": "private",
             "research_question": question.strip(), "regions": [region],
             "people": people, "artifacts": artifacts, "claims": claims, "search_log": [],
             "import_metadata": {"format": "GEDCOM 5.5.1", "source": "user-supplied local file",
                                 "note": "Relationships are unverified hypotheses; citations are GEDCOM assertions, not archival authentication",
-                                "warnings": warnings[:100]}}
+                                "warnings": notes}}
     audit = audit_case(case)
     if not audit.ok:
         raise ValueError("Imported GEDCOM has invalid or cyclic links: " + ", ".join(sorted({f.code for f in audit.findings if f.level == "error"})))

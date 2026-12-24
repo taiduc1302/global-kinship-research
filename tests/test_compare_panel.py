@@ -1,4 +1,4 @@
-"""The "Compare with person" panel: the shipped app.js in Node.js against the real local server.
+"""The "Compare with person" panel and the message after a GEDCOM import: the shipped app.js in Node.js against the real local server.
 
 Node.js has no page, so the few parts of one that app.js uses are written out below. How it looks and a click with a
 mouse are covered by scripts/browser_smoke_online.py.
@@ -130,6 +130,24 @@ class ComparePanelTests(unittest.TestCase):
         self.assertIn("already cited for this person in your case: none.", texts["none"])
         for text in texts.values():
             self.assertIn("Independent source groups added: 0.", text)
+
+    def test_message_after_a_gedcom_import_says_that_something_was_left_out(self):
+        said = self.scenario("""
+          const said = [], head = '0 HEAD\\n1 GEDC\\n2 VERS 5.5.1\\n1 CHAR UTF-8\\n0 @I1@ INDI\\n1 NAME A /B/\\n';
+          for (const rest of ['', '1 OCCU smith\\n', '1 OCCU smith\\n0 @N1@ NOTE x\\n']) {
+            const input = document.getElementById('gedcom-file'), toast = document.getElementById('toast');
+            toast.textContent = '';
+            const bytes = new TextEncoder().encode(head + rest + '0 TRLR\\n');
+            input.files = [{size: bytes.length, arrayBuffer: async () => bytes.buffer}];
+            input.dispatchEvent(new Event('change'));
+            await until(() => toast.textContent, 'a message');
+            said.push(toast.textContent);
+          }
+          return said;""")
+        self.assertTrue(said[0].endswith("verify each original source."), said[0])
+        self.assertTrue(said[1].endswith("under import_metadata.warnings (1 note)."), said[1])
+        self.assertTrue(said[2].endswith("What was left out or is missing is listed in the downloaded case JSON, "
+                                         "under import_metadata.warnings (2 notes)."), said[2])
 
 
 if __name__ == "__main__":

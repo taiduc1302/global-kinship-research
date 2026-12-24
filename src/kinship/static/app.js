@@ -339,7 +339,7 @@ async function init() {
       await useCase(parsed.case, 'Private GEDCOM import');
       const notes = parsed.case.import_metadata?.warnings?.length || 0;
       notify('Imported family links as hypotheses; verify each original source.' +
-        (notes ? ` ${notes} notes about the file are in the downloaded case JSON, under import_metadata.` : ''));
+        (notes ? ` What was left out or is missing is listed in the downloaded case JSON, under import_metadata.warnings (${notes} ${notes === 1 ? 'note' : 'notes'}).` : ''));
     } catch (error) { notify(error.message); }
     finally { event.target.value = ''; }
   });
