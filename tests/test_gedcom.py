@@ -110,7 +110,21 @@ class GedcomTests(unittest.TestCase):
 
     def test_unnamed_unsupported_top_level_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "Unsupported top-level"):
-            imported(DOC.replace("0 TRLR", "0 _MALICIOUS payload\n0 TRLR"))
+            imported(DOC.replace("0 TRLR", "0 MALICIOUS payload\n0 TRLR"))
+
+    def test_record_of_the_program_itself_is_left_out_and_named(self):
+        # GEDCOM 5.5.1 reserves tags with an underscore for such records; RootsMagic and Legacy write them.
+        case = imported(DOC.replace("0 TRLR", "0 _OWN payload\n1 NOTE private payload\n0 TRLR"))
+        self.assertNotIn("payload", repr(case))
+        self.assertIn("Left out 1 _OWN record:", case["import_metadata"]["warnings"][0])
+
+    def test_citation_without_a_source_supports_nothing(self):
+        for text in (DOC.replace("2 SOUR @S1@\n3 PAGE Page 12", "2 SOUR\n3 _APID 1,0::0"),
+                     DOC.replace("2 SOUR @S1@", "2 SOUR\n2 SOUR @S1@")):
+            case = imported(text)
+            births = [c for c in case["claims"] if c["type"].startswith("birth_") and c["subject_id"] == "GD-P1"]
+            self.assertEqual([c["status"] for c in births], ["hypothesis", "hypothesis"])
+            self.assertIn("Left out 1 source citation without a source", case["import_metadata"]["warnings"][0])
 
     def test_all_claim_edges_preserve_distinct_person_ids(self):
         case = imported(DOC.replace("1 NAME 김 /하늘/", "1 NAME Nguyễn Văn /An/"))

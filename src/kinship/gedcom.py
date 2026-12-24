@@ -115,8 +115,12 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
     get_profile(region)
     records = _records(text)
     record_by_xref: dict[str, Record] = {}
+    own_records: dict[str, int] = {}
     for item in records:
-        if item.tag not in {"INDI", "FAM", "SOUR", "SUBM", "NOTE", "OBJE", "REPO"}:
+        if item.tag.startswith("_"):  # a program's own data, which 5.5.1 allows; other programs may skip it
+            own_records[item.tag] = own_records.get(item.tag, 0) + 1
+            continue
+        if item.tag not in {"INDI", "FAM", "SOUR", "SUBM", "SUBN", "NOTE", "OBJE", "REPO"}:
             raise ValueError(f"Unsupported top-level record type {item.tag}")
         if item.tag in {"INDI", "FAM", "SOUR"}:
             if not item.xref or not _XREF.fullmatch(item.xref):
@@ -132,12 +136,11 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
     artifacts: list[dict] = []
     citations: dict[tuple[str, str], str] = {}
     warnings: list[str] = []
+    unnamed_citations = 0
 
     def cite(node: Record) -> tuple[str, bool]:
         pointer = node.value.strip()
         page = _text(_first(node, "PAGE"))
-        if not pointer:
-            raise ValueError("Blank GEDCOM SOUR citation cannot be used as evidence")
         if _XREF.fullmatch(pointer):
             source = record_by_xref.get(pointer)
             if source is None or source.tag != "SOUR":
@@ -149,7 +152,7 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
         else:
             label = pointer
             group = "GEDCOM-INLINE:" + hashlib.sha256(pointer.encode("utf-8")).hexdigest()[:20]
-            traceable = bool(pointer.strip())
+            traceable = True
         key = (group, page)
         if key not in citations:
             aid = "GD-A" + str(len(artifacts) + 1)
@@ -160,8 +163,12 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
         return citations[key], traceable
 
     def sources(node: Record) -> tuple[list[str], bool]:
-        refs = [cite(n) for n in _children(node, "SOUR")]
-        return list(dict.fromkeys(a for a, _ in refs)), bool(refs) and all(known for _, known in refs)
+        nonlocal unnamed_citations
+        nodes = _children(node, "SOUR")
+        refs = [cite(n) for n in nodes if n.value.strip()]
+        unnamed_citations += len(nodes) - len(refs)
+        return (list(dict.fromkeys(a for a, _ in refs)),
+                bool(refs) and len(refs) == len(nodes) and all(known for _, known in refs))
 
     people: list[dict] = []
     claims: list[dict] = []
@@ -228,6 +235,12 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
                            "notes": "GEDCOM family structure; marriage and dates not independently verified",
                            "gedcom_family": fam.xref})
 
+    left_out = [f"Left out {count} {tag} record{'s' if count > 1 else ''}: data of the program that wrote the file, "
+                "not part of GEDCOM" for tag, count in own_records.items()]
+    if unnamed_citations:
+        left_out.append(f"Left out {unnamed_citations} source citation{'s' if unnamed_citations > 1 else ''} without a "
+                        "source; the claims they stood under stay hypotheses")
+    warnings = left_out + warnings
     case = {"schema_version": "0.1", "case_id": case_id.strip(), "visibility": "private",
             "research_question": question.strip(), "regions": [region],
             "people": people, "artifacts": artifacts, "claims": claims, "search_log": [],

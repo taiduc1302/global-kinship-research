@@ -337,7 +337,9 @@ async function init() {
       const parsed = await api('/api/import-gedcom', {gedcom: text, region: state.region,
         case_id: 'local-gedcom', question: 'Review the evidence for relationships in this GEDCOM family file'});
       await useCase(parsed.case, 'Private GEDCOM import');
-      notify('Imported family links as hypotheses; verify each original source.');
+      const notes = parsed.case.import_metadata?.warnings?.length || 0;
+      notify('Imported family links as hypotheses; verify each original source.' +
+        (notes ? ` ${notes} notes about the file are in the downloaded case JSON, under import_metadata.` : ''));
     } catch (error) { notify(error.message); }
     finally { event.target.value = ''; }
   });

@@ -11,6 +11,27 @@
 - `SOUR / TITL / ABBR` and inline citations; copies/pages from one `SOUR` record retain the **same independence group**.
 - Untouched case JSON is the canonical project representation. GEDCOM content is not saved by the local server; you can choose to store imported case JSON yourself outside the public repository.
 
+## Files from real programs
+
+On 2026-12-24, on Windows 11, 23 public sample files were imported in memory. For each accepted file the number of people and of parent-child links was compared with a separate count of the lines of the file, and was the same. Names, dates and sources were not compared one by one. `tests/test_gedcom_programs.py` repeats the header, encoding and special records of eight programs with invented people and names the source of each format.
+
+| Written by | GEDCOM, encoding | Result |
+|---|---|---|
+| Gramps 5.1 | 5.5.1, UTF-8 | Works |
+| webtrees 1.7 | 5.5.1, UTF-8 | Works |
+| MyHeritage online export (2019, 2020) | 5.5.1, UTF-8 with and without BOM | Works |
+| Reunion 14 | 5.5.1, UTF-8, old Mac line ends | Works |
+| Brother's Keeper 7.5, GeneWeb 7, Heredis 2022 | 5.5.1, UTF-8 | Works |
+| RootsMagic 6 and 7 | 5.5.1, UTF-8 with BOM | Works; its own `_EVDEF` records are left out and named |
+| Legacy 8 and 9 | 5.5.1, UTF-8 with and without BOM | Works; its own `_PLAC_DEFN` and `_EVENT_DEFN` records are left out and named |
+| Family Tree Maker for Mac 22 | 5.5.1, UTF-8 | Works; the submission record (`SUBN`) is not used |
+| Ancestry.com (2024, 2025) | 5.5.1, UTF-8 | Works; a `SOUR` line that names no source is left out and counted, and its claim stays a hypothesis |
+| Family Tree Maker for Mac 22, Gramps 3.3 | 5.5 | Refused: only 5.5.1 is supported. Export as 5.5.1 if the program offers it |
+| Legacy 8 | 5.5.1, declared as ANSI | Refused: export as UTF-8 |
+| Any program | UTF-16 or ANSI bytes (invented file) | Refused: export as UTF-8 |
+
+What was left out is listed under `import_metadata.warnings` in the case. The command line prints it, and the page says how many notes there are. Records of an unknown kind without the leading underscore are still refused.
+
 ## Not supported yet
 
 - GEDCOM 7, GEDZIP, ANSEL and other legacy encodings. Export old genealogical files as UTF-8 GEDCOM 5.5.1 in your source application first.
