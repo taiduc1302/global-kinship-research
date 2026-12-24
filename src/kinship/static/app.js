@@ -88,6 +88,8 @@ async function useCase(value, label) {
   clear($('detail-body'));
   $('detail-body').append(make('div', 'empty', 'Choose a record on the left to inspect its citations and source group.'));
   renderEvidence();
+  // An open comparison lists the people of the case before; the same ID can be another person now.
+  document.querySelectorAll('.catalog-compare-panel').forEach(panel => panel.remove());
   document.dispatchEvent(new CustomEvent('kinship-case-loaded', {detail: {case: value}}));
 }
 function kindSymbol(kind) { return kind === 'people' ? '◉' : kind === 'artifacts' ? '▤' : '◇'; }

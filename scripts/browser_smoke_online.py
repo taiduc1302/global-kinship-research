@@ -108,6 +108,7 @@ def main():
                     assert page.locator("#stat-claims").inner_text() == "2"
                     page.locator("#online-results .online-add").click()
                     page.wait_for_function("document.querySelector('#stat-artifacts').textContent === '4'", timeout=5000)
+                    assert page.locator(".catalog-compare-panel").count() == 0, "A comparison stayed open for another case"
                     assert page.locator('#stat-claims').inner_text() == '2', 'A catalog lead created a genealogy claim without review'
                     assert page.locator('#case-tag').get_attribute('title').startswith('Sensitive case')
                     page.locator("#online-next").click()
