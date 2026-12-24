@@ -23,6 +23,13 @@ def _read_case(path: str) -> dict:
         return json.load(f)
 
 
+def _use_utf8() -> None:
+    """On Windows a piped or redirected output has an old code page that cannot hold Vietnamese or Korean names."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 def _output(value: object) -> None:
     print(json.dumps(value, ensure_ascii=False, indent=2))
 
@@ -41,6 +48,7 @@ def _private_output_path(destination: str) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _use_utf8()
     p = argparse.ArgumentParser(prog="kinship", description="Local evidence workbench and opt-in tool-using agent")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("profiles", help="List supported research regions")
@@ -84,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     agent.add_argument("--remote-consent", action="store_true", help="Explicitly consent to send synthetic case question to remote model")
     server = sub.add_parser("serve", help="Run local-only browser app on 127.0.0.1")
     server.add_argument("--port", type=int, default=8765)
+    server.add_argument("--next-free-port", action="store_true", help="If another program uses the port, take the next free one")
     server.add_argument("--browser", action="store_true", help="Open the local workbench after server binds")
     server.add_argument("--model", help="Optional local OpenAI-compatible model name")
     server.add_argument("--endpoint", default="http://127.0.0.1:11434/v1/chat/completions")
@@ -147,7 +156,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.question, model=model, remote_consent=args.remote_consent))
         elif args.command == "serve":
             from kinship.web import serve
-            serve(args.port, model=args.model, endpoint=args.endpoint, allow_remote=args.allow_remote, open_browser=args.browser)
+            serve(args.port, model=args.model, endpoint=args.endpoint, allow_remote=args.allow_remote, open_browser=args.browser,
+                  next_free_port=args.next_free_port)
         return 0
     except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
