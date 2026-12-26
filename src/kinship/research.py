@@ -36,6 +36,10 @@ def case_summary(case: Mapping) -> dict:
     }
 
 
+def _other_readings(person: Mapping) -> list[str]:
+    return [reading for name in person.get("names", []) for reading in name.get("other_readings", [])]
+
+
 def search_case(case: Mapping, query: str, *, kind: str = "all", limit: int = 25) -> dict:
     """Return local matches and real IDs. Never infer that two people are the same."""
     require_valid_case(case)
@@ -62,7 +66,7 @@ def search_case(case: Mapping, query: str, *, kind: str = "all", limit: int = 25
 
     for person in case.get("people", []):
         names = [n["original"] for n in person.get("names", [])]
-        aliases = [n.get("transliteration", "") for n in person.get("names", [])]
+        aliases = [n.get("transliteration", "") for n in person.get("names", [])] + _other_readings(person)
         add("people", person["id"], names[0] if names else person["id"],
             " · ".join(names[1:]) or "Individual record (not an identity match)",
             names + aliases, living=person.get("living"))
@@ -75,7 +79,7 @@ def search_case(case: Mapping, query: str, *, kind: str = "all", limit: int = 25
 
     for claim in case.get("claims", []):
         person = people.get(claim.get("subject_id", ""), {})
-        names = [n.get("original", "") for n in person.get("names", [])]
+        names = [n.get("original", "") for n in person.get("names", [])] + _other_readings(person)
         refs = [artifacts[aid]["citation"] for aid in claim.get("artifact_ids", []) if aid in artifacts]
         add("claims", claim["id"], claim.get("literal_value") or claim.get("type", ""),
             f"{claim.get('status')} · {claim.get('type')}",

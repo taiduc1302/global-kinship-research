@@ -24,7 +24,7 @@ def _fold(value: str) -> str:
     return unicodedata.normalize("NFC", _clean(value)).casefold()
 
 
-def is_word(char: str) -> bool:
+def _is_word(char: str) -> bool:
     # U+02BC is an apostrophe that Unicode calls a letter; it ends a word like the other apostrophes.
     return unicodedata.category(char)[0] in "LMN" and char != "\u02bc"
 
@@ -45,7 +45,7 @@ def _mention(name: str, text: str) -> str | None:
         if end < len(text) and _changes_letter(text[end]):
             joined = True
         for edge, neighbour in ((name[0], text[at - 1:at]), (name[-1], text[end:end + 1])):
-            if neighbour and is_word(edge) and is_word(neighbour):
+            if neighbour and _is_word(edge) and _is_word(neighbour):
                 if unicodedata.name(edge, "").startswith(NO_WORD_LIMITS):
                     unclear = True
                 elif not unicodedata.name(neighbour, "").startswith(NO_WORD_LIMITS):
@@ -72,23 +72,30 @@ def _words_around(name: str, text: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def _person_names(person: Mapping) -> list[str]:
+def _person_names(person: Mapping) -> dict[str, bool]:
+    """The names to compare, each with whether it is only another reading of one (see gedcom._readings)."""
     names = person.get("names", [])
     if not isinstance(names, list):
         raise ValueError("Person names must be a list")
-    result: list[str] = []
+    result: dict[str, bool] = {}
     for entry in names:
         if not isinstance(entry, Mapping):
             raise ValueError("Person name entry must be an object")
         value = _clean(entry.get("original"))
         if value and len(value) <= MAX_NAME_LENGTH:
-            result.append(value)
+            result[value] = False
         # A transliteration is compared only when it was supplied in the case;
         # it must not be synthesized from a surname or guessed Hanja/Nom.
         supplied = _clean(entry.get("transliteration"))
         if supplied and len(supplied) <= MAX_NAME_LENGTH:
-            result.append(supplied)
-    return list(dict.fromkeys(result))
+            result[supplied] = False
+        readings = entry.get("other_readings", [])
+        if not isinstance(readings, list):
+            raise ValueError("Other readings of a person name must be a list")
+        for reading in map(_clean, readings):
+            if reading and len(reading) <= MAX_NAME_LENGTH:
+                result.setdefault(reading, True)
+    return result
 
 
 def compare_catalog_lead(person: Mapping, record: Mapping,
@@ -119,7 +126,7 @@ def compare_catalog_lead(person: Mapping, record: Mapping,
     contributor = _clean(record.get("contributors_as_cataloged"))
     haystack = [title, contributor]
     signals = []
-    for name in names:
+    for name, other_reading in names.items():
         literal = {_mention(name, candidate) for candidate in haystack} - {None}
         casefold = {_mention(_fold(name), _fold(candidate)) for candidate in haystack} - {None}
         if literal:
@@ -140,6 +147,9 @@ def compare_catalog_lead(person: Mapping, record: Mapping,
         if "whole" not in (literal or casefold):
             signal["interpretation"] += ("; this script does not show where a name ends, so it may be part of a "
                                          "longer name or word")
+        if other_reading:
+            signal["interpretation"] += ("; this is another reading of the name, whose file does not show whether a "
+                                         "space belongs there")
         signals.append(signal)
     if not signals:
         signals.append({"type": "name_not_present_in_catalog_fields",

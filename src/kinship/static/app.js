@@ -120,7 +120,10 @@ function renderPerson(detail) {
   chip(tags, p.living === true ? 'Living · private' : p.living === false ? 'Recorded as deceased' : 'Living status unknown', p.living !== false ? 'negative' : '');
   root.append(tags);
   let s = section(root, 'Original name forms');
-  (p.names || []).forEach(n => appendText(s, `${n.original}${n.language ? ' · ' + n.language : ''}${n.script ? ' / ' + n.script : ''}`, 'p', 'detail-ref'));
+  (p.names || []).forEach(n => {
+    appendText(s, `${n.original}${n.language ? ' · ' + n.language : ''}${n.script ? ' / ' + n.script : ''}`, 'p', 'detail-ref');
+    if (n.other_readings?.length) appendText(s, `Also searched and compared as: ${n.other_readings.join(' | ')}`, 'p', 'small-note');
+  });
   s = section(root, 'Research claims linked to this person');
   if (!detail.claims.length) appendText(s, 'No claims cited in this case.', 'p', 'small-note');
   detail.claims.forEach(c => appendText(s, `${c.id} · ${c.type} · ${c.status} · ${c.artifact_ids?.join(', ') || 'no sources'}`, 'p', 'detail-ref'));

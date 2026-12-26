@@ -8,6 +8,7 @@ from kinship.audit import audit_case
 from kinship.gedcom import import_gedcom
 from kinship.graph import relationship_graph
 from kinship.matching import compare_catalog_lead
+from kinship.research import search_case
 
 DOC = """0 HEAD
 1 SOUR FAKE
@@ -201,17 +202,63 @@ class GedcomTests(unittest.TestCase):
                 name = imported(DOC.replace("Aleksandr /Petrov/", raw))["people"][2]["names"][0]
                 self.assertEqual((name["original"], name["gedcom_raw"]), (shown, raw))
 
-    def test_words_that_run_together_at_the_slash_still_get_a_space(self):
-        for raw, shown in (("Eva/Holt/", "Eva Holt"), ("J./Holt/", "J. Holt"), ("Eva (Evi)/Holt/", "Eva (Evi) Holt"),
-                           ('Eva "Evi"/Holt/', 'Eva "Evi" Holt'), ("Eva 'Evi'/Holt/", "Eva 'Evi' Holt"),
-                           ("Eva \u201cEvi\u201d/Holt/", "Eva \u201cEvi\u201d Holt"), ("Eva/Holt/Jr.", "Eva Holt Jr."),
-                           ("Eva /Holt/(Lund)", "Eva Holt (Lund)"), ('Eva /Holt/"Evi"', 'Eva Holt "Evi"'),
-                           ("Eva /Holt/'Evi'", "Eva Holt 'Evi'"), ("Igor\u02b9/Holt/", "Igor\u02b9 Holt"),
-                           ("Jan 't/Holt/", "Jan 't Holt"), ("Marie /d'Orme/", "Marie d'Orme"), ("김/Holt/", "김 Holt"),
-                           ("/Holt/, Eva", "Holt, Eva")):
+    def test_space_is_put_in_only_between_two_letters_or_digits(self):
+        for raw, shown in (("Eva/Holt/", "Eva Holt"), ("Eva/Holt/Jr.", "Eva Holt Jr."), ("Eva/Holt/3", "Eva Holt 3"),
+                           ("김/Holt/", "김 Holt"), ("Rene\u0301/Holt/", "Rene\u0301 Holt"), ("Ian Mac/Tarn/", "Ian Mac Tarn"),
+                           ("דוד\u200f/לוי/", "דוד\u200f לוי"), ("Marie /d'Orme/", "Marie d'Orme"), ("/Holt/, Eva", "Holt, Eva"),
+                           # Joined as the file has it; the other reading is kept beside it.
+                           ("J./Holt/", "J.Holt"), ("Eva (Evi)/Holt/", "Eva (Evi)Holt"), ("Eva 'Evi'/Holt/", "Eva 'Evi'Holt"),
+                           ("Eva /Holt/(Lund)", "Eva Holt(Lund)"), ("Igor\u02b9/Holt/", "Igor\u02b9Holt")):
             with self.subTest(raw=raw):
                 name = imported(DOC.replace("Aleksandr /Petrov/", raw))["people"][2]["names"][0]
                 self.assertEqual((name["original"], name["gedcom_raw"]), (shown, raw))
+
+    def test_no_reading_of_a_name_at_a_slash_loses_its_match(self):
+        """Every name that two independent checks found changed, with the name as a catalog would write it."""
+        for raw, right in (
+                ("Jean d'/Arc/", "Jean d'Arc"), ("Marie d'/Orme/", "Marie d'Orme"), ("Marie d\u2019/Orme/", "Marie d\u2019Orme"),
+                ("Shane O'/Reddy/", "Shane O'Reddy"), ("Anna Smith-/Jones/", "Anna Smith-Jones"),
+                ("Rosa Vane-/Field/", "Rosa Vane-Field"), ("Eva /Holt/-Lund", "Eva Holt-Lund"), ("Eva (/Holt/)", "Eva (Holt)"),
+                ('Eva "/Holt/"', 'Eva "Holt"'), ("Mc/Donald/", "McDonald"), ("Ian Mac/Tarn/", "Ian MacTarn"),
+                ("Eva/Holt/", "Eva Holt"), ("Eva/Holt/Jr.", "Eva Holt Jr."),
+                ("Nora \u201e/Birk/\u201c", "Nora \u201eBirk\u201c"), ("Nora \u201a/Birk/\u2018", "Nora \u201aBirk\u2018"),
+                ("Nora \u00bb/Birk/\u00ab", "Nora \u00bbBirk\u00ab"), ("Nora \u201d/Birk/\u201d", "Nora \u201dBirk\u201d"),
+                ("Nora \u00ab/Birk/\u00bb", "Nora \u00abBirk\u00bb"), ("Nora \u201c/Birk/\u201d", "Nora \u201cBirk\u201d"),
+                ("Kees/'t Hart/", "Kees 't Hart"), ("Kees/\u2019t Hart/", "Kees \u2019t Hart"), ("Kees/'t Hart/Jr.", "Kees 't Hart Jr."),
+                ("Salim/'Umar/", "Salim 'Umar"), ("Salim/\u02bcUmar/", "Salim \u02bcUmar"),
+                ("Rob 'Red Rob'/Dunne/", "Rob 'Red Rob' Dunne"), ("Rob 'R.D.'/Dunne/", "Rob 'R.D.' Dunne"),
+                ("Rob /Dunne/'Red Rob'", "Rob Dunne 'Red Rob'"), ("Nora \u201eNori\u201c/Birk/", "Nora \u201eNori\u201c Birk"),
+                ("Nora \u00bbNori\u00ab/Birk/", "Nora \u00bbNori\u00ab Birk"), ("Nora/?/", "Nora ?"), ("Nora/___/", "Nora ___"),
+                ("Nora/--/", "Nora --"), ("\u05e8\u05f3/לוי/", "\u05e8\u05f3 לוי"), ("דוד\u200f/לוי/", "דוד\u200f לוי"),
+                ("דוד\u200f/לוי/", "דוד לוי"), ("डॉ\u0970/शर्मा/", "डॉ\u0970 शर्मा"), ("J./Holt/", "J. Holt"),
+                ("Eva (Evi)/Holt/", "Eva (Evi) Holt"), ('Eva "Evi"/Holt/', 'Eva "Evi" Holt'), ("Eva /Holt/(Lund)", "Eva Holt (Lund)"),
+                ("Igor\u02b9/Holt/", "Igor\u02b9 Holt"), ("/王/小明", "王小明"), ("/김/하늘", "김 하늘")):
+            with self.subTest(raw=raw, right=right):
+                case = imported(DOC.replace("Aleksandr /Petrov/", raw))
+                person = case["people"][2]
+                lead = {"record_id": "https://www.loc.gov/item/fictional-1/", "source_id": "LOC-0",
+                        "kind": "archival_catalog_lead", "title_as_cataloged": f"Letters of {right}, 1829"}
+                self.assertIn("literal_name_mention", [s["type"] for s in compare_catalog_lead(person, lead)["signals"]])
+                self.assertIn("GD-P3", [r["id"] for r in search_case(case, right, kind="people")["results"]])
+                self.assertTrue(audit_case(case).ok)
+
+    def test_name_with_more_than_one_reading_is_named_in_a_note(self):
+        note = (" a name without a space at a slash, so the file leaves open whether a word ends there; it is shown in one "
+                "way, and search and catalog comparison use the other way too: ")
+        case = imported(DOC.replace("Aleksandr /Petrov/", "Ian Mac/Tarn/"))
+        self.assertEqual(case["people"][2]["names"][0]["other_readings"], ["Ian MacTarn"])
+        self.assertEqual(case["import_metadata"]["warnings"], ["1 person has" + note + "@I3@"])
+        case = imported(DOC.replace("Aleksandr /Petrov/", "Kees/'t Hart/\n1 NAME Kees/Hart/").replace("Nguyễn Văn /An/", "J./An/"))
+        self.assertEqual(case["import_metadata"]["warnings"], ["2 people have" + note + "@I1@, @I3@"])
+        for raw in ("Aleksandr /Petrov/", "/Petrov/ Aleksandr", "/Petrov/, Aleksandr", "Aleksandr (/Petrov/)", "/王/小明", "Aleksandr", "//"):
+            with self.subTest(raw=raw):
+                notes = imported(DOC.replace("Aleksandr /Petrov/", raw))["import_metadata"]["warnings"]
+                self.assertNotIn(note, repr(notes))
+
+    def test_broken_name_with_very_many_slashes_stays_small(self):
+        name = imported(DOC.replace("Aleksandr /Petrov/", "a/" * 5000))["people"][2]["names"][0]
+        self.assertEqual(name["original"], " ".join("a" * 5000))
+        self.assertEqual(name["other_readings"], ["a" * 5000])
 
     def test_joined_name_is_found_in_a_catalog_title(self):
         lead = {"record_id": "https://www.loc.gov/item/fictional-1/", "source_id": "LOC-0", "kind": "archival_catalog_lead",

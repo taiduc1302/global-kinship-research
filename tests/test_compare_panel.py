@@ -131,6 +131,17 @@ class ComparePanelTests(unittest.TestCase):
         for text in texts.values():
             self.assertIn("Independent source groups added: 0.", text)
 
+    def test_other_reading_of_a_name_is_shown_and_compared(self):
+        result = self.scenario("""
+          const other = JSON.parse(JSON.stringify(run('state.case')));
+          other.people[0].names = [{original: 'Synthetic Manu Script', other_readings: ['Synthetic manuscript']}];
+          await run('useCase')(other, 'Other case');
+          await run('openRecord')('people', 'P1');
+          return {detail: document.getElementById('detail-body').textContent, compared: await compare(openPanel(), 'P1')};""")
+        self.assertIn("Also searched and compared as: Synthetic manuscript", result["detail"])
+        self.assertIn("literal_name_mention: ", result["compared"])
+        self.assertIn("this is another reading of the name", result["compared"])
+
     def test_message_after_a_gedcom_import_says_that_something_was_left_out(self):
         said = self.scenario("""
           const said = [], head = '0 HEAD\\n1 GEDC\\n2 VERS 5.5.1\\n1 CHAR UTF-8\\n0 @I1@ INDI\\n1 NAME A /B/\\n';

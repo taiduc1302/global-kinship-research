@@ -7,13 +7,15 @@ not documents opened or authenticated by this importer.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 import hashlib
+from itertools import product
 import re
 import unicodedata
 
 from kinship.audit import audit_case
-from kinship.matching import NO_WORD_LIMITS, is_word
+from kinship.matching import NO_WORD_LIMITS
 
 MAX_BYTES = 512_000
 MAX_LINES = 25_000
@@ -51,32 +53,51 @@ def _text(record: Record | None) -> str:
     return content.strip().replace("@@", "@")  # GEDCOM writes an at sign in a text twice
 
 
-def _two_words(shown: str, part: str) -> bool:
-    """Whether a word ends and another begins at a slash without a space, as in Name/Surname/. In d'/Orme/, Vane-/Field/
-    and (/Holt/) the name goes on, and so it does in Chinese and Korean."""
-    left, right = shown[-1], part[0]
-    if all(unicodedata.name(char, "").startswith(NO_WORD_LIMITS) for char in (left, right)):
-        return False
-    quote_is_open = shown.count('"') % 2 == 1
-    ends = (is_word(left) and left != "\u02bb"  # a letter for Unicode, but written as the apostrophe of O\u02bbReddy
-            or left in ".,;:!?\u2026"
-            or unicodedata.category(left) in {"Pe", "Pf"} and left != "\u2019"
-            or left == '"' and not quote_is_open
-            or re.search(r"(?:^|\s)['\u2018]\w+['\u2019]$", shown))  # a nickname in single quotes
-    begins = (is_word(right) or unicodedata.category(right) in {"Ps", "Pi"}
-              or right == '"' and not quote_is_open and part.count('"') > 1 or re.match(r"'\w+'", part))
-    return bool(ends and begins)
+def _edge(chars: Iterable[str]) -> str:
+    """The first character that stands for itself: not an invisible mark, and not an accent that belongs to a letter."""
+    return next((char for char in chars if unicodedata.category(char) != "Cf" and unicodedata.category(char)[0] != "M"), "")
 
 
-def _name_parts(raw: str) -> tuple[str, list[str], list[str]]:
-    """The name without its slashes, the words outside them, and the words between them, which are the surname."""
-    shown = ""
+def _readings(raw: str) -> tuple[str, list[str], bool]:
+    """The name without its slashes, its other readings, and whether the file leaves open which of them is right.
+
+    A slash without a space does not show whether a word ends there: Name/Surname/, but also Mac/Tarn/, d'/Orme/ and
+    Kees/'t Hart/. No rule about signs can tell. So a space is put in only between two letters or digits, everything else
+    stays joined as the file has it, and the other reading is kept beside it for search and comparison.
+    """
+    parts = [part for part in raw.split("/") if _edge(part)]
+    ways: list[tuple[str, ...]] = []  # what can stand at each slash; the first is shown
+    unclear = False
+    for before, after in zip(parts, parts[1:]):
+        left, right = _edge(reversed(before)), _edge(after)
+        if left.isspace() or right.isspace() or left in "([" or right in ",;)]":
+            ways.append(("",))  # the space is there, or no name has one there
+        elif not all(unicodedata.category(char) in {"Lu", "Ll", "Lt", "Lo", "Nd", "Nl", "No"} for char in (left, right)):
+            ways.append(("", " "))
+            unclear = True
+        elif all(unicodedata.name(char, "").startswith(NO_WORD_LIMITS) for char in (left, right)):
+            ways.append(("", " "))  # Chinese and Korean names are written without a space; this is not in doubt
+        else:
+            ways.append((" ", ""))
+            unclear = True
+
+    def read(chosen: Iterable[str]) -> str:
+        return " ".join("".join(piece for pair in zip(("", *chosen), parts) for piece in pair).split())
+
+    shown = read(way[0] for way in ways)
+    if all(len(way) == 1 for way in ways):
+        return shown, [], False
+    # A name has two slashes. A broken one with many gets only the opposite reading, not every combination.
+    chosen = product(*ways) if len(ways) <= 4 else [tuple(way[-1] for way in ways)]
+    others = [text for reading in map(read, chosen) for text in (
+        reading, " ".join("".join(char for char in reading if unicodedata.category(char) != "Cf").split()))]
+    return shown, [text for text in dict.fromkeys(others) if text != shown], unclear
+
+
+def _name_words(raw: str) -> tuple[list[str], list[str]]:
+    """The words outside the slashes, and the words between them, which are the surname."""
     parts = raw.split("/")
-    for part in parts:
-        if shown and part and _two_words(shown, part):
-            shown += " "
-        shown += part
-    return " ".join(shown.split()), " ".join(parts[:1] + parts[2:]).split(), " ".join(parts[1:2]).split()
+    return " ".join(parts[:1] + parts[2:]).split(), " ".join(parts[1:2]).split()
 
 
 def _records(text: str) -> list[Record]:
@@ -217,6 +238,7 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
     citations: dict[tuple[str, str], str] = {}
     nameless: list[str] = []
     crowded: list[str] = []  # families with more than two adults
+    unclear_names: list[str] = []  # people with a name that can be read in more than one way
     used: set[int] = set()  # id() of each record and line that the case is made from; the rest goes into the notes
 
     def use(*nodes: Record) -> None:
@@ -273,9 +295,14 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
         for item in _children(record, "NAME"):
             use_text(item)
             raw = _text(item)
-            display, given, surname = _name_parts(raw)
+            display, other_readings, unclear = _readings(raw)
+            given, surname = _name_words(raw)
             if display:
                 names.append({"original": display, "gedcom_raw": raw})
+                if other_readings:
+                    names[-1]["other_readings"] = other_readings
+                if unclear and str(record.xref) not in unclear_names[-1:]:
+                    unclear_names.append(str(record.xref))
             for part in item.children:  # these repeat the name; one that says more or something else is left out
                 words = {"SURN": surname, "SPFX": surname, "GIVN": given, "NPFX": given, "NSFX": given}.get(part.tag)
                 if words is not None and set(_text(part).split()) <= set(words):
@@ -362,6 +389,10 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
     if crowded:
         notes.append(f"{len(crowded)} {'family has' if len(crowded) == 1 else 'families have'} more than two HUSB and WIFE "
                      "lines; they are read as parents, but no couple is: " + first(crowded))
+    if unclear_names:
+        notes.append(f"{len(unclear_names)} {'person has' if len(unclear_names) == 1 else 'people have'} a name without a "
+                     "space at a slash, so the file leaves open whether a word ends there; it is shown in one way, and "
+                     "search and catalog comparison use the other way too: " + first(unclear_names))
     if nameless:
         notes.append(f"{len(nameless)} {'person has' if len(nameless) == 1 else 'people have'} no name in the file: "
                      + first(nameless))
