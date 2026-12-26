@@ -5,10 +5,11 @@
 ## Supported subset
 
 - UTF-8 GEDCOM **5.5.1** (with `HEAD / GEDC / VERS 5.5.1` and `TRLR`), plus ASCII-declared files containing only ASCII.
-- `INDI`: multiple `NAME` values with preserved slash-delimited raw spelling; `SEX` when explicitly present; `DEAT` Y/date/place determines deceased status; otherwise living status **unknown**, never guessed from year of birth.
+- `INDI`: multiple `NAME` values with preserved slash-delimited raw spelling; `SEX` when explicitly present; `DEAT` Y/date/place determines deceased status; otherwise living status **unknown**, never guessed from year of birth. A `DEAT` line without a Y, and without a date or place that has a value, does not say that the person died; it is left out and counted. A name written without a space at the slash (`Name/Surname/`) is shown with one, except in scripts that write names without it.
 - `BIRT / DATE / PLAC`, `DEAT / DATE / PLAC`: exact literal values are preserved. Event-level `SOUR` and `PAGE` become source references; if no citation exists, the fact remains `hypothesis`.
 - `FAM / HUSB / WIFE / CHIL`: explicit family claims only; their legal, adoptive or biological status remains **unresolved**. Relationships are never treated as verified just because the imported document shows them.
-- `SOUR / TITL / ABBR` and inline citations; copies/pages from one `SOUR` record retain the **same independence group**.
+- `SOUR / TITL / ABBR` and inline citations; copies/pages from one `SOUR` record retain the **same independence group**. An inline citation is read over all its `CONC` and `CONT` lines.
+- Limits: 512 KB, 25,000 lines, 2,000 people and 2,000 families. A larger file is refused as a whole. The page sends the imported case back to the local server, which takes 1.2 MB, so there the limit can be lower: in a test with invented people who had a date, a place and a family each, 1,000 people worked and 2,000 were refused. The command line has no such second limit.
 - Untouched case JSON is the canonical project representation. GEDCOM content is not saved by the local server; you can choose to store imported case JSON yourself outside the public repository.
 
 ## Files from real programs
@@ -28,11 +29,11 @@ On 2026-12-24, on Windows 11, 23 public sample files were imported in memory. Fo
 | Ancestry.com (2024, 2025) | 5.5.1, UTF-8 | Works; a `SOUR` line that names no source is left out and counted, and its claim stays a hypothesis |
 | Family Tree Maker for Mac 22, Gramps 3.3 | 5.5 | Refused: only 5.5.1 is supported. Export as 5.5.1 if the program offers it |
 | Legacy 8 | 5.5.1, declared as ANSI | Refused: export as UTF-8 |
-| Any program | UTF-16 or ANSI bytes (invented file) | Refused: export as UTF-8 |
+| Any program | UTF-16, ANSI or ANSEL bytes (invented file) | Refused: export as UTF-8 |
 
 "Works" means that the people, their names, births, deaths and family links are read. Everything else is left out: marriages with their dates and sources, occupations, notes, media, a program's own tags.
 
-What was left out is counted by its tag under `import_metadata.warnings` in the case, for example `23 OCCU, 17 DSCR` for people or `268 MARR` for families. One count stands for the line and all lines under it, so a source cited only for a marriage is part of `MARR`. The text itself is not repeated there, and the header of the file is not listed. A family of one parent without children, or of children without a parent, gives no link; its `HUSB`, `WIFE` or `CHIL` lines are counted too. `FAMS` and `FAMC` lines are counted only if the family record does not say the same. The command line prints the notes, and the page says how many there are. Records of an unknown kind without the leading underscore are still refused.
+What was left out is counted by its tag under `import_metadata.warnings` in the case, for example `23 OCCU, 17 DSCR` for people or `268 MARR` for families. One count stands for the line and all lines under it, so a source cited only for a marriage is part of `MARR`. The text itself is not repeated there, and the header of the file is not listed. A family of one parent without children, or of children without a parent, gives no link; its `HUSB`, `WIFE` or `CHIL` lines and its sources are counted too. A family with more than two `HUSB` and `WIFE` lines gives parent links but no couple, and a note names it. `GIVN`, `SURN` and the other parts of a name are counted if they say more than the `NAME` line, for example which word is the surname when that line has no slashes. A source of a birth or death without a date or place is counted, because no claim could cite it. `FAMS` and `FAMC` lines are counted only if the family record does not say the same. The command line prints the notes, and the page says how many there are. Records of an unknown kind without the leading underscore are still refused.
 
 ## Not supported yet
 

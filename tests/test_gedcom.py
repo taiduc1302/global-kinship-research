@@ -167,6 +167,109 @@ class GedcomTests(unittest.TestCase):
         self.assertTrue(notes[1].startswith("150 people have no name in the file: @X0@, @X1@"), notes[1])
         self.assertTrue(notes[1].endswith("@X19@ and 130 more"), notes[1])
 
+    def test_surname_that_only_its_own_line_shows_is_not_dropped_in_silence(self):
+        # Without slashes the NAME line does not say which word is the surname; with SURN against the slashes the
+        # two lines disagree. Both were taken for a repetition of the name.
+        for name, given, surname, note in (("Nguyễn Văn An", "Văn An", "Nguyễn", "1 NAME.SURN"),
+                                           ("James /Thomas/", "Thomas", "James", "1 NAME.GIVN, 1 NAME.SURN"),
+                                           ("Aleksandr /Petrov/", "Aleksandr", "Petrov", None)):
+            with self.subTest(name=name, surname=surname):
+                case = imported(DOC.replace("1 NAME Aleksandr /Petrov/", f"1 NAME {name}\n2 GIVN {given}\n2 SURN {surname}"))
+                self.assertEqual(case["people"][2]["names"][0]["gedcom_raw"], name)
+                self.assertEqual(case["import_metadata"]["warnings"],
+                                 [f"Left out of the records of people (INDI), each with the lines under it: {note}"] if note else [])
+
+    def test_name_written_without_a_space_at_the_slash_keeps_its_words_apart(self):
+        for raw, shown in (("Aleksandr/Petrov/", "Aleksandr Petrov"), ("/Petrov/Aleksandr", "Petrov Aleksandr"),
+                           ("Aleksandr /Petrov/, Jr.", "Aleksandr Petrov, Jr."), ("/王/小明", "王小明"), ("/김/하늘", "김하늘")):
+            with self.subTest(raw=raw):
+                name = imported(DOC.replace("Aleksandr /Petrov/", raw))["people"][2]["names"][0]
+                self.assertEqual((name["original"], name["gedcom_raw"]), (shown, raw))
+
+    def test_death_is_stated_only_by_yes_a_date_or_a_place(self):
+        # GEDCOM 5.5.1: a DEAT line alone does not say that the person died. An empty DATE made a person "not living".
+        left_out = ["Left out of the records of people (INDI), each with the lines under it: 1 DEAT"]
+        for lines, living, notes in (("1 DEAT", None, left_out), ("1 DEAT\n2 DATE", None, left_out),
+                                     ("1 DEAT\n2 PLAC", None, left_out), ("1 DEAT Y", False, []),
+                                     ("1 DEAT\n2 DATE\n1 DEAT\n2 DATE 1900", False, left_out)):
+            with self.subTest(lines=lines):
+                case = imported(DOC.replace("1 NAME Aleksandr /Petrov/", "1 NAME Aleksandr /Petrov/\n" + lines))
+                self.assertIs(case["people"][2]["living"], living)
+                self.assertEqual(case["import_metadata"]["warnings"], notes)
+
+    def test_source_of_an_event_without_date_or_place_is_not_left_hanging(self):
+        # It became an artifact that no claim cites, so nothing showed for whom it stood.
+        for event in ("1 DEAT Y", "1 BIRT"):
+            with self.subTest(event=event):
+                case = imported(DOC.replace("1 NAME Aleksandr /Petrov/",
+                                            f"1 NAME Aleksandr /Petrov/\n{event}\n2 SOUR @S1@\n3 PAGE 77"))
+                self.assertEqual({a["id"] for a in case["artifacts"]}, {i for c in case["claims"] for i in c["artifact_ids"]})
+                self.assertEqual(case["import_metadata"]["warnings"],
+                                 ["Left out of the records of people (INDI), each with the lines under it: "
+                                  f"1 {event.split()[1]}.SOUR"])
+
+    def test_source_of_a_family_without_a_link_is_not_left_hanging(self):
+        case = imported(DOC.replace("0 @S1@ SOUR", "0 @F2@ FAM\n1 HUSB @I3@\n1 SOUR @S1@\n2 PAGE 78\n0 @S1@ SOUR"))
+        self.assertNotIn("78", repr(case["artifacts"]))
+        self.assertEqual(case["import_metadata"]["warnings"],
+                         ["Left out of the records of families (FAM), each with the lines under it: 1 HUSB, 1 SOUR"])
+
+    def test_source_written_over_two_lines_is_one_whole_citation(self):
+        # Only the first line was read, so two registers with the same beginning became one source.
+        case = imported(DOC.replace("2 DATE 1905", "2 DATE 1905\n2 SOUR Invented regi\n3 CONC ster A\n1 BIRT\n2 DATE 1906\n"
+                                                   "2 SOUR Invented regi\n3 CONC ster B\n3 CONT volume 2"))
+        inline = [a for a in case["artifacts"] if a["independence_group"].startswith("GEDCOM-INLINE:")]
+        self.assertEqual([a["citation"] for a in inline], ["Invented register A", "Invented register B\nvolume 2"])
+        self.assertEqual(len({a["independence_group"] for a in inline}), 2)
+        self.assertEqual(case["import_metadata"]["warnings"], [])
+
+    def test_family_with_more_than_two_adults_says_that_no_couple_was_read(self):
+        case = imported(DOC.replace("1 CHIL @I3@", "1 WIFE @I4@\n1 CHIL @I3@")
+                        .replace("0 @F1@ FAM", "0 @I4@ INDI\n1 NAME Fourth /Invented/\n0 @F1@ FAM"))
+        self.assertEqual([c["type"] for c in case["claims"] if "object_id" in c], ["parent_of"] * 3)
+        self.assertEqual(case["import_metadata"]["warnings"],
+                         ["1 family has more than two HUSB and WIFE lines; they are read as parents, but no couple is: @F1@"])
+
+    def test_line_repeated_in_a_family_gives_one_link(self):
+        case = imported(DOC.replace("1 CHIL @I3@", "1 CHIL @I3@\n1 CHIL @I3@\n1 HUSB @I1@"))
+        links = [(c["type"], c["subject_id"], c["object_id"]) for c in case["claims"] if "object_id" in c]
+        self.assertEqual(links, [("parent_of", "GD-P1", "GD-P3"), ("parent_of", "GD-P2", "GD-P3"), ("spouse_of", "GD-P1", "GD-P2")])
+        self.assertEqual(case["import_metadata"]["warnings"],
+                         ["Left out of the records of families (FAM), each with the lines under it: 1 CHIL, 1 HUSB"])
+
+    def test_only_line_ends_end_a_line(self):
+        # Python's splitlines also cuts at these characters: a place became a place and an invented date.
+        for char in "\u2028\u2029\x85\x0b\x0c\x1c":
+            with self.subTest(char=hex(ord(char))):
+                case = imported(DOC.replace("2 PLAC Hà Nội", f"2 PLAC Hà Nội{char}2 DATE 1700"))
+                births = [c["literal_value"] for c in case["claims"] if c["subject_id"] == "GD-P1" and "literal_value" in c]
+                self.assertEqual(births, ["4 FEB 1901", f"Hà Nội{char}2 DATE 1700"])
+
+    def test_doubled_at_sign_is_one_at_sign(self):
+        case = imported(DOC.replace("2 PLAC Hà Nội", "2 PLAC Farm @@ Hill").replace("4 FEB 1901", "@#DJULIAN@ 4 FEB 1901"))
+        self.assertEqual([c["literal_value"] for c in case["claims"][:2]], ["@#DJULIAN@ 4 FEB 1901", "Farm @ Hill"])
+
+    def test_dates_with_about_and_other_calendars_stay_as_written(self):
+        dates = ["ABT 1850", "BET 1 JAN 1850 AND 3 MAR 1851", "@#DJULIAN@ 11 FEB 1731/32", "@#DHEBREW@ 2 TVT 5758",
+                 "@#DFRENCH R@ 12 VEND 4", "INT 1850 (about Candlemas)"]
+        case = imported(DOC.replace("2 DATE 1905", "\n".join("2 DATE " + date for date in dates)))
+        self.assertEqual([c["literal_value"] for c in case["claims"] if c["subject_id"] == "GD-P2" and "literal_value" in c], dates)
+        self.assertEqual(case["import_metadata"]["warnings"], [])
+
+    def test_person_with_two_families_keeps_both(self):
+        case = imported(DOC.replace("0 @F1@ FAM", "0 @I4@ INDI\n1 NAME Fourth /Invented/\n0 @I5@ INDI\n1 NAME Fifth /Invented/\n"
+                                                  "0 @F2@ FAM\n1 HUSB @I1@\n1 WIFE @I4@\n1 CHIL @I5@\n0 @F1@ FAM"))
+        self.assertEqual([(c["type"], c["subject_id"], c["object_id"]) for c in case["claims"] if "object_id" in c],
+                         [("parent_of", "GD-P1", "GD-P5"), ("parent_of", "GD-P4", "GD-P5"), ("spouse_of", "GD-P1", "GD-P4"),
+                          ("parent_of", "GD-P1", "GD-P3"), ("parent_of", "GD-P2", "GD-P3"), ("spouse_of", "GD-P1", "GD-P2")])
+
+    def test_file_over_the_limit_is_refused_with_the_limit(self):
+        people = "".join(f"0 @X{n}@ INDI\n1 NAME X{n} /Invented/\n" for n in range(5000))
+        with self.assertRaisesRegex(ValueError, "5,003 people and 1 family.*limit is 2,000 of each"):
+            imported(DOC.replace("0 @F1@ FAM", people + "0 @F1@ FAM"))
+        with self.assertRaisesRegex(ValueError, "Too many GEDCOM lines .*25,000"):
+            imported(DOC.replace("0 @F1@ FAM", people.replace("/\n", "/\n1 SEX U\n1 BIRT\n2 DATE 1900\n") + "0 @F1@ FAM"))
+
     def test_all_claim_edges_preserve_distinct_person_ids(self):
         case = imported(DOC.replace("1 NAME 김 /하늘/", "1 NAME Nguyễn Văn /An/"))
         graph = relationship_graph(case)

@@ -10,11 +10,14 @@ from collections import Counter
 from dataclasses import dataclass, field
 import hashlib
 import re
+import unicodedata
 
 from kinship.audit import audit_case
+from kinship.matching import NO_WORD_LIMITS
 
 MAX_BYTES = 512_000
 MAX_LINES = 25_000
+MAX_RECORDS = 2_000  # of people, and of families
 _LINE = re.compile(r"^(\d+) (?:(@[^@\s]+@) )?([A-Za-z0-9_]+)(?: (.*))?$")
 _XREF = re.compile(r"^@[^@\s]+@$", re.ASCII)
 
@@ -45,7 +48,19 @@ def _text(record: Record | None) -> str:
             content += "\n" + item.value
         elif item.tag == "CONC":
             content += item.value
-    return content.strip()
+    return content.strip().replace("@@", "@")  # GEDCOM writes an at sign in a text twice
+
+
+def _name_parts(raw: str) -> tuple[str, list[str], list[str]]:
+    """The name without its slashes, the words outside them, and the words between them, which are the surname."""
+    shown = ""
+    parts = raw.split("/")
+    for part in parts:
+        if shown and part and part[0] not in ",.;:)]" and not all(
+                unicodedata.name(char, "").startswith(NO_WORD_LIMITS) for char in (shown[-1], part[0])):
+            shown += " "  # some programs write Name/Surname/; Chinese and Korean names have no space there
+        shown += part
+    return " ".join(shown.split()), " ".join(parts[:1] + parts[2:]).split(), " ".join(parts[1:2]).split()
 
 
 def _records(text: str) -> list[Record]:
@@ -55,9 +70,10 @@ def _records(text: str) -> list[Record]:
         raise ValueError("GEDCOM input is too large (512 KB limit)")
     if "\x00" in text:
         raise ValueError("GEDCOM input contains a NUL byte")
-    lines = text.lstrip("\ufeff").splitlines()
-    if len(lines) > MAX_LINES:
-        raise ValueError("Too many GEDCOM lines")
+    # Not splitlines(): it also cuts at characters such as U+2028, which can stand inside a text.
+    lines = re.split(r"\r\n|\r|\n", text.lstrip("\ufeff"))
+    if len(lines) > MAX_LINES + 1:  # the last one is the empty rest after the last line end
+        raise ValueError(f"Too many GEDCOM lines (the limit is {MAX_LINES:,})")
     roots: list[Record] = []
     stack: list[Record] = []
     for number, line in enumerate(lines, 1):
@@ -175,12 +191,14 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
             record_by_xref[item.xref] = item
     people_records = [r for r in records if r.tag == "INDI"]
     families = [r for r in records if r.tag == "FAM"]
-    if len(people_records) > 2_000 or len(families) > 2_000:
-        raise ValueError("Too many individual or family records for the local import")
+    if max(len(people_records), len(families)) > MAX_RECORDS:
+        raise ValueError(f"Too many records for the local import: {len(people_records):,} people and {len(families):,} "
+                         f"famil{'y' if len(families) == 1 else 'ies'}; the limit is {MAX_RECORDS:,} of each")
     person_ids = {r.xref: "GD-P" + str(index) for index, r in enumerate(people_records, 1)}
     artifacts: list[dict] = []
     citations: dict[tuple[str, str], str] = {}
     nameless: list[str] = []
+    crowded: list[str] = []  # families with more than two adults
     used: set[int] = set()  # id() of each record and line that the case is made from; the rest goes into the notes
 
     def use(*nodes: Record) -> None:
@@ -193,7 +211,7 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
         pointer = node.value.strip()
         page_line = _first(node, "PAGE")
         page = _text(page_line)
-        use(node)
+        use_text(node)
         if page_line:
             use_text(page_line)
         if _XREF.fullmatch(pointer):
@@ -209,7 +227,7 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
             group = "GEDCOM-SOURCE:" + pointer
             traceable = bool(title)
         else:
-            label = pointer
+            label = pointer = _text(node)
             group = "GEDCOM-INLINE:" + hashlib.sha256(pointer.encode("utf-8")).hexdigest()[:20]
             traceable = True
         key = (group, page)
@@ -236,31 +254,33 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
         for item in _children(record, "NAME"):
             use_text(item)
             raw = _text(item)
-            display = " ".join(raw.replace("/", "").split())
+            display, given, surname = _name_parts(raw)
             if display:
                 names.append({"original": display, "gedcom_raw": raw})
-            for part in item.children:  # these repeat parts of the name; one that says something else is left out
-                if part.tag in {"GIVN", "SURN", "NPFX", "SPFX", "NSFX"} and set(_text(part).split()) <= set(display.split()):
+            for part in item.children:  # these repeat the name; one that says more or something else is left out
+                words = {"SURN": surname, "SPFX": surname, "GIVN": given, "NPFX": given, "NSFX": given}.get(part.tag)
+                if words is not None and set(_text(part).split()) <= set(words):
                     use_text(part)
         if not names:
             names = [{"original": "Unnamed individual (" + str(record.xref) + ")"}]
             nameless.append(str(record.xref))
-        death = _first(record, "DEAT")
-        deceased = death is not None and (death.value.strip().upper() == "Y" or bool(_first(death, "DATE"))
-                                          or bool(_first(death, "PLAC")))
+        # 5.5.1: an event is stated by a date or a place with a value, or by a Y; a DEAT line alone says nothing.
+        deaths = [event for event in _children(record, "DEAT") if event.value.strip().upper() == "Y"
+                  or any(_text(line) for line in _children(event, "DATE") + _children(event, "PLAC"))]
         sex_line = _first(record, "SEX")
         sex = _text(sex_line).upper()
         person = {"id": person_ids[record.xref], "names": names,
-                  "living": False if deceased else None, "gedcom_xref": record.xref}
+                  "living": False if deaths else None, "gedcom_xref": record.xref}
         if sex in {"M", "F", "U"}:
             person["sex"] = sex
             use_text(sex_line)
         people.append(person)
         for tag, values in (("BIRT", (("DATE", "birth_date"), ("PLAC", "birth_place"))),
                             ("DEAT", (("DATE", "death_date"), ("PLAC", "other")))):
-            for event in _children(record, tag):
+            for event in deaths if tag == "DEAT" else _children(record, tag):
                 use(event)
-                cited, traceable = sources(event)
+                stated = any(_text(line) for fact_tag, _ in values for line in _children(event, fact_tag))
+                cited, traceable = sources(event) if stated else ([], False)  # no claim, nothing a source could stand for
                 for fact_tag, fact_type in values:
                     for fact in _children(event, fact_tag):
                         literal = _text(fact)
@@ -280,18 +300,25 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
             for item in _children(fam, role):
                 if item.value not in person_ids:
                     raise ValueError(f"Family {fam.xref} refers to missing parent {item.value}")
+                if (person_ids[item.value], role) in parents:
+                    continue  # the same line again; it is counted as left out
+                use(item)
                 parents.append((person_ids[item.value], role))
                 memberships.add((item.value, "FAMS", str(fam.xref)))
         children = []
         for item in _children(fam, "CHIL"):
             if item.value not in person_ids:
                 raise ValueError(f"Family {fam.xref} refers to missing child {item.value}")
+            if person_ids[item.value] in children:
+                continue
+            use(item)
             children.append(person_ids[item.value])
             memberships.add((item.value, "FAMC", str(fam.xref)))
-        if children or len(parents) == 2:
-            use(*_children(fam, "HUSB"), *_children(fam, "WIFE"))
-        if parents:
-            use(*_children(fam, "CHIL"))
+        if not (parents and children) and len(parents) != 2:  # no link, so its lines and sources are left out
+            used.difference_update(id(line) for line in fam.children)
+            continue
+        if len(parents) > 2:
+            crowded.append(str(fam.xref))
         family_sources, _ = sources(fam)
         for parent_id, role in parents:
             for child_id in children:
@@ -309,10 +336,16 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
     for record in people_records:  # FAMS and FAMC repeat what the family record says; one that does not is left out
         use(*(line for line in record.children if (record.xref, line.tag, line.value) in memberships))
     notes = _left_out(records, used)
+
+    def first(pointers: list[str]) -> str:
+        return ", ".join(pointers[:20]) + (f" and {len(pointers) - 20} more" if len(pointers) > 20 else "")
+
+    if crowded:
+        notes.append(f"{len(crowded)} {'family has' if len(crowded) == 1 else 'families have'} more than two HUSB and WIFE "
+                     "lines; they are read as parents, but no couple is: " + first(crowded))
     if nameless:
-        more = f" and {len(nameless) - 20} more" if len(nameless) > 20 else ""
         notes.append(f"{len(nameless)} {'person has' if len(nameless) == 1 else 'people have'} no name in the file: "
-                     + ", ".join(nameless[:20]) + more)
+                     + first(nameless))
     case = {"schema_version": "0.1", "case_id": case_id.strip(), "visibility": "private",
             "research_question": question.strip(), "regions": [region],
             "people": people, "artifacts": artifacts, "claims": claims, "search_log": [],

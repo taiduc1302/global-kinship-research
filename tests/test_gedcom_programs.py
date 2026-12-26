@@ -169,10 +169,15 @@ class ProgramFileTests(unittest.TestCase):
         ansi_label = dict(legacy, head=legacy["head"].replace("CHAR UTF-8", "CHAR ANSI"))
         utf16 = dict(webtrees, head=webtrees["head"].replace("CHAR UTF-8", "CHAR UNICODE"), bom=True)
         latin = written_by(ansi_label).decode("utf-8").encode("cp1252", "replace")
+        ansel_label = written_by(dict(legacy, head=legacy["head"].replace("CHAR UTF-8", "CHAR ANSEL")))
+        ansel = ansel_label.decode("utf-8").replace("ý", "\xe2y").encode("latin-1", "replace")  # the accent comes first
         for name, data, reason in [("GEDCOM 5.5", written_by(old), "Only GEDCOM 5.5.1 is supported; found 5.5"),
                                    ("ANSI label", written_by(ansi_label), "Unsupported GEDCOM character set ANSI"),
                                    ("ANSI bytes", latin, "must use UTF-8"),
-                                   ("UTF-16", written_by(utf16, "utf-16-le"), "must use UTF-8")]:
+                                   ("ANSEL label", ansel_label, "Unsupported GEDCOM character set ANSEL"),
+                                   ("ANSEL bytes", ansel, "must use UTF-8"),
+                                   ("UTF-16", written_by(utf16, "utf-16-le"), "must use UTF-8"),
+                                   ("UTF-16, high byte first", written_by(utf16, "utf-16-be"), "must use UTF-8")]:
             with self.subTest(file=name):
                 code, said, written = run_cli(data)
                 self.assertNotEqual(code, 0)

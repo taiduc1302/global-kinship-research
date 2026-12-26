@@ -12,8 +12,8 @@ import unicodedata
 MAX_NAME_LENGTH = 256
 # Scripts written without spaces between words, and Hangul, where particles are attached to the name. The limits of
 # a name cannot be seen there. Beginnings of the Unicode character names.
-_NO_WORD_LIMITS = ("CJK", "IDEOGRAPHIC", "HIRAGANA", "KATAKANA", "HALFWIDTH KATAKANA", "BOPOMOFO", "HANGUL",
-                   "HALFWIDTH HANGUL", "THAI", "LAO", "KHMER", "MYANMAR", "TIBETAN", "YI SYLLABLE")
+NO_WORD_LIMITS = ("CJK", "IDEOGRAPHIC", "HIRAGANA", "KATAKANA", "HALFWIDTH KATAKANA", "BOPOMOFO", "HANGUL",
+                  "HALFWIDTH HANGUL", "THAI", "LAO", "KHMER", "MYANMAR", "TIBETAN", "YI SYLLABLE")
 
 
 def _clean(value: object) -> str:
@@ -46,9 +46,9 @@ def _mention(name: str, text: str) -> str | None:
             joined = True
         for edge, neighbour in ((name[0], text[at - 1:at]), (name[-1], text[end:end + 1])):
             if neighbour and _is_word(edge) and _is_word(neighbour):
-                if unicodedata.name(edge, "").startswith(_NO_WORD_LIMITS):
+                if unicodedata.name(edge, "").startswith(NO_WORD_LIMITS):
                     unclear = True
-                elif not unicodedata.name(neighbour, "").startswith(_NO_WORD_LIMITS):
+                elif not unicodedata.name(neighbour, "").startswith(NO_WORD_LIMITS):
                     joined = True
         if not joined and not unclear:
             return "whole"
