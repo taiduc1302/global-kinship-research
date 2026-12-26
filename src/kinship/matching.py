@@ -24,7 +24,7 @@ def _fold(value: str) -> str:
     return unicodedata.normalize("NFC", _clean(value)).casefold()
 
 
-def _is_word(char: str) -> bool:
+def is_word(char: str) -> bool:
     # U+02BC is an apostrophe that Unicode calls a letter; it ends a word like the other apostrophes.
     return unicodedata.category(char)[0] in "LMN" and char != "\u02bc"
 
@@ -45,7 +45,7 @@ def _mention(name: str, text: str) -> str | None:
         if end < len(text) and _changes_letter(text[end]):
             joined = True
         for edge, neighbour in ((name[0], text[at - 1:at]), (name[-1], text[end:end + 1])):
-            if neighbour and _is_word(edge) and _is_word(neighbour):
+            if neighbour and is_word(edge) and is_word(neighbour):
                 if unicodedata.name(edge, "").startswith(NO_WORD_LIMITS):
                     unclear = True
                 elif not unicodedata.name(neighbour, "").startswith(NO_WORD_LIMITS):

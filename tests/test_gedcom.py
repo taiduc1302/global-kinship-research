@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from kinship.audit import audit_case
 from kinship.gedcom import import_gedcom
 from kinship.graph import relationship_graph
+from kinship.matching import compare_catalog_lead
 
 DOC = """0 HEAD
 1 SOUR FAKE
@@ -185,6 +186,69 @@ class GedcomTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 name = imported(DOC.replace("Aleksandr /Petrov/", raw))["people"][2]["names"][0]
                 self.assertEqual((name["original"], name["gedcom_raw"]), (shown, raw))
+
+    def test_no_space_is_put_into_a_name_that_is_joined_by_a_sign(self):
+        # The space for Name/Surname/ was also put after an apostrophe, a hyphen, an opening bracket or a quote.
+        for raw, shown in (("Marie d'/Orme/", "Marie d'Orme"), ("Marie d\u2019/Orme/", "Marie d\u2019Orme"),
+                           ("Marie d\u02bc/Orme/", "Marie d\u02bcOrme"), ("Shane O'/Reddy/", "Shane O'Reddy"),
+                           ("Shane O\u02bb/Reddy/", "Shane O\u02bbReddy"),
+                           ("Rosa Vane-/Field/", "Rosa Vane-Field"), ("Rosa Vane\u2010/Field/", "Rosa Vane\u2010Field"),
+                           ("Eva /Holt/-Lund", "Eva Holt-Lund"), ("Eva (/Holt/)", "Eva (Holt)"),
+                           ("Eva [/Holt/]", "Eva [Holt]"), ('Eva "/Holt/"', 'Eva "Holt"'),
+                           ("Eva \u201c/Holt/\u201d", "Eva \u201cHolt\u201d"), ("Eva '/Holt/'", "Eva 'Holt'"),
+                           ("Eva /Holt/?", "Eva Holt?"), ('Eva /Holt/"', 'Eva Holt"')):
+            with self.subTest(raw=raw):
+                name = imported(DOC.replace("Aleksandr /Petrov/", raw))["people"][2]["names"][0]
+                self.assertEqual((name["original"], name["gedcom_raw"]), (shown, raw))
+
+    def test_words_that_run_together_at_the_slash_still_get_a_space(self):
+        for raw, shown in (("Eva/Holt/", "Eva Holt"), ("J./Holt/", "J. Holt"), ("Eva (Evi)/Holt/", "Eva (Evi) Holt"),
+                           ('Eva "Evi"/Holt/', 'Eva "Evi" Holt'), ("Eva 'Evi'/Holt/", "Eva 'Evi' Holt"),
+                           ("Eva \u201cEvi\u201d/Holt/", "Eva \u201cEvi\u201d Holt"), ("Eva/Holt/Jr.", "Eva Holt Jr."),
+                           ("Eva /Holt/(Lund)", "Eva Holt (Lund)"), ('Eva /Holt/"Evi"', 'Eva Holt "Evi"'),
+                           ("Eva /Holt/'Evi'", "Eva Holt 'Evi'"), ("Igor\u02b9/Holt/", "Igor\u02b9 Holt"),
+                           ("Jan 't/Holt/", "Jan 't Holt"), ("Marie /d'Orme/", "Marie d'Orme"), ("김/Holt/", "김 Holt"),
+                           ("/Holt/, Eva", "Holt, Eva")):
+            with self.subTest(raw=raw):
+                name = imported(DOC.replace("Aleksandr /Petrov/", raw))["people"][2]["names"][0]
+                self.assertEqual((name["original"], name["gedcom_raw"]), (shown, raw))
+
+    def test_joined_name_is_found_in_a_catalog_title(self):
+        lead = {"record_id": "https://www.loc.gov/item/fictional-1/", "source_id": "LOC-0", "kind": "archival_catalog_lead",
+                "title_as_cataloged": "Letters of Marie d'Orme, 1829"}
+        person = imported(DOC.replace("Aleksandr /Petrov/", "Marie d'/Orme/"))["people"][2]
+        self.assertEqual([s["type"] for s in compare_catalog_lead(person, lead)["signals"]], ["literal_name_mention"])
+
+    def test_text_under_a_citation_that_points_to_a_source_is_counted(self):
+        # The citation is made from the source record; these lines are not in it.
+        for page in ("", "3 PAGE Page 12\n"):
+            with self.subTest(page=page):
+                case = imported(DOC.replace("3 PAGE Page 12\n", page + "3 CONT margin says born 1809\n3 CONC , see p. 4\n"))
+                self.assertNotIn("margin", repr(case))
+                self.assertEqual(case["import_metadata"]["warnings"],
+                                 ["Left out of the records of people (INDI), each with the lines under it: "
+                                  "1 BIRT.SOUR.CONT, 1 BIRT.SOUR.CONC"])
+
+    def test_source_that_begins_on_its_second_line_is_read(self):
+        case = imported(DOC.replace("2 DATE 1905", "2 DATE 1905\n2 SOUR\n3 CONT Invented register of Nowhere"))
+        birth = [c for c in case["claims"] if c["subject_id"] == "GD-P2" and c["type"] == "birth_date"][0]
+        self.assertEqual(birth["status"], "single-source")
+        self.assertEqual([a["citation"] for a in case["artifacts"] if a["id"] in birth["artifact_ids"]],
+                         ["Invented register of Nowhere"])
+        self.assertEqual(case["import_metadata"]["warnings"], [])
+
+    def test_line_limit_is_the_same_with_and_without_a_last_line_end(self):
+        lines = DOC.rstrip("\n").split("\n")
+        for extra, allowed in ((0, True), (1, False)):
+            full = lines[:-1] + ["0 _OWN x"] * (25_000 + extra - len(lines)) + lines[-1:]
+            self.assertEqual(len(full), 25_000 + extra)
+            for end in ("", "\n", "\r\n"):
+                with self.subTest(lines=len(full), end=end):
+                    if allowed:
+                        self.assertEqual(len(imported("\n".join(full) + end)["people"]), 3)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Too many GEDCOM lines"):
+                            imported("\n".join(full) + end)
 
     def test_death_is_stated_only_by_yes_a_date_or_a_place(self):
         # GEDCOM 5.5.1: a DEAT line alone does not say that the person died. An empty DATE made a person "not living".

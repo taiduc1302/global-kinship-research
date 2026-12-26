@@ -13,7 +13,7 @@ import re
 import unicodedata
 
 from kinship.audit import audit_case
-from kinship.matching import NO_WORD_LIMITS
+from kinship.matching import NO_WORD_LIMITS, is_word
 
 MAX_BYTES = 512_000
 MAX_LINES = 25_000
@@ -51,14 +51,30 @@ def _text(record: Record | None) -> str:
     return content.strip().replace("@@", "@")  # GEDCOM writes an at sign in a text twice
 
 
+def _two_words(shown: str, part: str) -> bool:
+    """Whether a word ends and another begins at a slash without a space, as in Name/Surname/. In d'/Orme/, Vane-/Field/
+    and (/Holt/) the name goes on, and so it does in Chinese and Korean."""
+    left, right = shown[-1], part[0]
+    if all(unicodedata.name(char, "").startswith(NO_WORD_LIMITS) for char in (left, right)):
+        return False
+    quote_is_open = shown.count('"') % 2 == 1
+    ends = (is_word(left) and left != "\u02bb"  # a letter for Unicode, but written as the apostrophe of O\u02bbReddy
+            or left in ".,;:!?\u2026"
+            or unicodedata.category(left) in {"Pe", "Pf"} and left != "\u2019"
+            or left == '"' and not quote_is_open
+            or re.search(r"(?:^|\s)['\u2018]\w+['\u2019]$", shown))  # a nickname in single quotes
+    begins = (is_word(right) or unicodedata.category(right) in {"Ps", "Pi"}
+              or right == '"' and not quote_is_open and part.count('"') > 1 or re.match(r"'\w+'", part))
+    return bool(ends and begins)
+
+
 def _name_parts(raw: str) -> tuple[str, list[str], list[str]]:
     """The name without its slashes, the words outside them, and the words between them, which are the surname."""
     shown = ""
     parts = raw.split("/")
     for part in parts:
-        if shown and part and part[0] not in ",.;:)]" and not all(
-                unicodedata.name(char, "").startswith(NO_WORD_LIMITS) for char in (shown[-1], part[0])):
-            shown += " "  # some programs write Name/Surname/; Chinese and Korean names have no space there
+        if shown and part and _two_words(shown, part):
+            shown += " "
         shown += part
     return " ".join(shown.split()), " ".join(parts[:1] + parts[2:]).split(), " ".join(parts[1:2]).split()
 
@@ -72,7 +88,9 @@ def _records(text: str) -> list[Record]:
         raise ValueError("GEDCOM input contains a NUL byte")
     # Not splitlines(): it also cuts at characters such as U+2028, which can stand inside a text.
     lines = re.split(r"\r\n|\r|\n", text.lstrip("\ufeff"))
-    if len(lines) > MAX_LINES + 1:  # the last one is the empty rest after the last line end
+    if not lines[-1]:  # the empty rest after the last line end
+        lines.pop()
+    if len(lines) > MAX_LINES:
         raise ValueError(f"Too many GEDCOM lines (the limit is {MAX_LINES:,})")
     roots: list[Record] = []
     stack: list[Record] = []
@@ -135,7 +153,7 @@ def _left_out(records: list[Record], used: set[int]) -> list[str]:
                 if child.tag in {"BIRT", "DEAT"} and child.value.strip().upper() not in {"", "Y"}:
                     found[f"text on a {child.tag} line"] += 1
                 look(child, path + child.tag + ".", found)
-            elif child.tag == "SOUR" and not child.value.strip():
+            elif child.tag == "SOUR" and not _text(child):
                 empty_citations += 1
             else:
                 found[path + child.tag] += 1
@@ -211,7 +229,7 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
         pointer = node.value.strip()
         page_line = _first(node, "PAGE")
         page = _text(page_line)
-        use_text(node)
+        use(node)
         if page_line:
             use_text(page_line)
         if _XREF.fullmatch(pointer):
@@ -227,6 +245,7 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
             group = "GEDCOM-SOURCE:" + pointer
             traceable = bool(title)
         else:
+            use_text(node)  # only here: a citation that points to a record is made from that record
             label = pointer = _text(node)
             group = "GEDCOM-INLINE:" + hashlib.sha256(pointer.encode("utf-8")).hexdigest()[:20]
             traceable = True
@@ -241,7 +260,7 @@ def import_gedcom(text: str, *, case_id: str, question: str, region: str = "viet
 
     def sources(node: Record) -> tuple[list[str], bool]:
         nodes = _children(node, "SOUR")
-        refs = [cite(n) for n in nodes if n.value.strip()]
+        refs = [cite(n) for n in nodes if _text(n)]
         return (list(dict.fromkeys(a for a, _ in refs)),
                 bool(refs) and len(refs) == len(nodes) and all(known for _, known in refs))
 
