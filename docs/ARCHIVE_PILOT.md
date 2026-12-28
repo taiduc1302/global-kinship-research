@@ -53,13 +53,13 @@ The Python tests use an injected fake provider transport with the **real local H
 - **Sent:** one request, the same search as on 2026-12-24 (`lighthouse`, `manuscripts`, page 1), through the shipped adapter, again with a generic client name.
 - **Answer:** the same: HTTP 403, `Content-Type: text/html`, header `Cf-Mitigated: challenge`. The program named the human check, reported that no search was made, offered the link for a person and sent nothing more.
 - **Decision:** by the rule in [PRODUCT_BACKLOG.md](PRODUCT_BACKLOG.md) the Library of Congress is **BLOCKED for automated search** as of 2026-12-26. No further automatic test request is planned. The adapter and its tests stay in the code. If a user presses **Search external archive**, the program still sends that one request and, after a human check, offers the same search as a link to open in a browser.
-- **Not learned:** the cause. Two single requests do not show whether the check depends on the network, the client name or the load.
+- **Not learned:** the cause. The two recorded answers do not show whether the check depends on the network, the client name or the load.
 
 ### Next provider to look at: National Archives of Korea
 
 Chosen because it is next in the sequence of [REGIONAL_ARCHIVE_CONNECTORS.md](REGIONAL_ARCHIVE_CONNECTORS.md) and has a documented search API. Its [official guide](https://www.archives.go.kr/next/newsearch/openAPI01.do), read again on 2026-12-28, asks for a key issued through the Korean public data portal, allows fewer than 1,000 queries a day and answers in RSS. No key has been requested and no request sent.
 
-Open before any code: whether a key can be had from outside Korea, the terms of use, and whether the catalog helps family research. A person has to apply for the key. If it cannot be had, the U.S. National Archives (table above) is the one to look at after it; it needs an issued key too.
+Open before any code: whether a key can be had from outside Korea, the terms of use, and whether the catalog helps family research. A person has to apply for the key. If it cannot be had, the next one in that sequence follows.
 
 ### Live provider acceptance — blocked for the Library of Congress
 
