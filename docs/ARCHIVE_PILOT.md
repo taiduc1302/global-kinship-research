@@ -7,7 +7,7 @@ The pilot searches publicly available metadata of selected digital collections a
 
 | Institution | Verified developer documentation | API access | Decision |
 | --- | --- | --- | --- |
-| U.S. Library of Congress | https://www.loc.gov/apis/json-and-yaml/ and https://www.loc.gov/apis/json-and-yaml/requests/endpoints/ | Public JSON API, **no API key**; official rate limit **20 requests per minute**; digitized collections and metadata, not the entire library catalog | **Connected as a pilot in code**; no live result yet, the first live request met a human check (see the end of this page) |
+| U.S. Library of Congress | https://www.loc.gov/apis/json-and-yaml/ and https://www.loc.gov/apis/json-and-yaml/requests/endpoints/ | Public JSON API, **no API key**; official rate limit **20 requests per minute**; digitized collections and metadata, not the entire library catalog | **Connected as a pilot in code; BLOCKED for automated search since 2026-12-26**: the live requests of 2026-12-24 and 2026-12-26 met a human check, no live result exists (see the end of this page). The link for a person stays |
 | U.S. National Archives (NARA) | https://www.archives.gov/research/catalog/help/api and https://www.archives.gov/research/catalog/help/api-getting-started | Catalog API v2 requires an issued API key | **BLOCKED until an issued key and usage review**; no key was used or committed |
 | Europeana | https://www.europeana.eu/en/how-to-register-for-and-manage-an-api-key | API key required | Candidate for future evaluation; **not connected** |
 | Vietnam, China, Korea and other region profiles | See [SOURCE_REVIEW.md](SOURCE_REVIEW.md), [profiles.py](../src/kinship/profiles.py) | Most referenced pages are portals/finding aids, not documented open search APIs | **Manual leads only**, no silent scraping or invented results |
@@ -48,6 +48,19 @@ The Python tests use an injected fake provider transport with the **real local H
 - **Also found in the documentation:** `pagination.of` is the number of items, `pagination.total` the number of pages: https://www.loc.gov/apis/json-and-yaml/responses/search-results/ . The adapter showed the number of pages as the number of items. Fixed, and the synthetic answers in the tests now have the documented form.
 - **Not learned:** whether the check depends on the load of that day, the network or the client name. It must not be worked around, for example by posing as a browser.
 
-### Live provider acceptance — pending
+### Second live attempt — 2026-12-26, 11:20 UTC
 
-On a workstation with internet access, open the workbench and **Search archives**, submit a non-sensitive historically public query, inspect the returned official item URL and request timestamp, then separately inspect the original record in the Library of Congress browser. Record schema, fields, no-result queries, 429/unavailable handling and restrictions. Only after a documented successful real result with stable ID can the live provider acceptance gate be checked off in [PRODUCT_BACKLOG.md](PRODUCT_BACKLOG.md). A screenshot of a mocked result cannot pass this gate.
+- **Sent:** one request, the same search as on 2026-12-24 (`lighthouse`, `manuscripts`, page 1), through the shipped adapter, again with a generic client name.
+- **Answer:** the same: HTTP 403, `Content-Type: text/html`, header `Cf-Mitigated: challenge`. The program named the human check, reported that no search was made, offered the link for a person and sent nothing more.
+- **Decision:** by the rule in [PRODUCT_BACKLOG.md](PRODUCT_BACKLOG.md) the Library of Congress is **BLOCKED for automated search** as of 2026-12-26. No further automatic test request is planned. The adapter and its tests stay in the code. If a user presses **Search external archive**, the program still sends that one request and, after a human check, offers the same search as a link to open in a browser.
+- **Not learned:** the cause. Two single requests do not show whether the check depends on the network, the client name or the load.
+
+### Next provider to look at: National Archives of Korea
+
+Chosen because it is next in the sequence of [REGIONAL_ARCHIVE_CONNECTORS.md](REGIONAL_ARCHIVE_CONNECTORS.md) and has a documented search API. Its [official guide](https://www.archives.go.kr/next/newsearch/openAPI01.do), read again on 2026-12-28, asks for a key issued through the Korean public data portal, allows fewer than 1,000 queries a day and answers in RSS. No key has been requested and no request sent.
+
+Open before any code: whether a key can be had from outside Korea, the terms of use, and whether the catalog helps family research. A person has to apply for the key. If it cannot be had, the U.S. National Archives (table above) is the one to look at after it; it needs an issued key too.
+
+### Live provider acceptance — blocked for the Library of Congress
+
+This gate is open for any provider; for the Library of Congress it waits until the Library allows such requests again. The steps: on a workstation with internet access, open the workbench and **Search archives**, submit a non-sensitive historically public query, inspect the returned official item URL and request timestamp, then separately inspect the original record on the institution's own site. Record schema, fields, no-result queries, 429/unavailable handling and restrictions. Only after a documented successful real result with stable ID can the live provider acceptance gate be checked off in [PRODUCT_BACKLOG.md](PRODUCT_BACKLOG.md). A screenshot of a mocked result cannot pass this gate.

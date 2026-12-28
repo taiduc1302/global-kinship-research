@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Browser workbench | **Implemented** | Accessible from `127.0.0.1`; no cloud hosting, accounts or database |
 | Search people / artifacts / claims | **Implemented** | Local case only, text search and safe Latin accent folding |
-| Library of Congress external catalog pilot | **Offline-tested; no live result yet** | Explicit HTTPS/consent, metadata-only, fixed provider, not a global ancestor registry. The first live request met the archive's "are you human" page ([details](docs/ARCHIVE_PILOT.md)); the workbench then offers the same search as a link |
+| Library of Congress external catalog pilot | **Offline-tested; no live result yet** | Explicit HTTPS/consent, metadata-only, fixed provider, not a global ancestor registry. The live requests of 2026-12-24 and 2026-12-26 met the archive's "are you human" page, so it is blocked for automated search ([details](docs/ARCHIVE_PILOT.md)); the workbench then offers the same search as a link |
 | Source inspector / proof-group links | **Implemented** | Shows citations, copied source groups, claim links, verbatim names |
 | Regional source directory | **11 profiles** | Ex-USSR, Vietnam, Korea, China, Japan, Taiwan, Philippines, Thailand, Indonesia, Malaysia, India; links must be checked at use time |
 | Research assistant | **Implemented** | Offline route by default; optional local OpenAI-compatible model with real read-only tool calls |
@@ -120,7 +120,7 @@ All tests use synthetic cases. The Windows launcher has its own test, which runs
 
 ## Regional archive connector readiness and source comparison
 
-See [regional connector access matrix](docs/REGIONAL_ARCHIVE_CONNECTORS.md) for Korea (issued API key), Shanghai Library (developer key), Vietnam (human-facing search, public third-party API not established), ex-USSR (custodian-specific permissions), and the Library of Congress live-validation gap.
+See [regional connector access matrix](docs/REGIONAL_ARCHIVE_CONNECTORS.md) for Korea (issued API key), Shanghai Library (developer key), Vietnam (human-facing search, public third-party API not established), ex-USSR (custodian-specific permissions), and the Library of Congress (blocked for automated search since 2026-12-26).
 
 The independent `kinship.matching.compare_catalog_lead` helper produces **review-only signals** from a normalized catalog lead and a supplied local person. It does not merge identities, create relationships, assume birth dates, or inflate independent source counts. **It is now connected to the local HTTP API and the Search archives result cards**: choose an existing person and review name mentions; no person merge, claim creation or increase in independent witnesses. The agent does not auto-match or approve. The combined 112-test offline suite and desktop/mobile Chromium synthetic archive smoke pass. Live regional connectors still require separately verified access.
 
