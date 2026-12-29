@@ -9,7 +9,7 @@ const prev = archiveEl('online-prev');
 const next = archiveEl('online-next');
 const LIBRARIES = {
   bnf: {name: 'the French National Library (BnF)', host: 'catalogue.bnf.fr',
-        note: 'Answers this program. An answer can take half a minute. Catalog entries are mostly in French; try the French spelling of a name too.',
+        note: 'Answers this program. An answer can take half a minute and sometimes the connection fails; then press Search again. Catalog entries are mostly in French; try the French spelling of a name too.',
         collections: [['all', 'Anywhere in the catalog entry'], ['subject', 'Works about this person or family'], ['author', 'Works by this person']]},
   loc: {name: 'the Library of Congress', host: 'www.loc.gov',
         note: 'Both live requests in December 2026 were stopped by an "are you human" page. You can still try; if it happens again, this page gives you a link to search there yourself.',

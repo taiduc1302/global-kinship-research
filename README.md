@@ -2,9 +2,9 @@
 
 **A local-first genealogy research workbench: explore a case, inspect sources, build region-specific research plans, and have an optional AI model call read-only evidence tools.**
 
-**[Product backlog and unfinished work](docs/PRODUCT_BACKLOG.md)** — single maintained list for v0.4 real ancestor search, future UX/visual improvements, regional expansion, interoperability, AI, security and tests. Current priority: verify the first real archive provider and expand authorized historical search. The local-case search remains separate from the new external-search pilot.
+**[Product backlog and unfinished work](docs/PRODUCT_BACKLOG.md)** — single maintained list for v0.4 real ancestor search, future UX/visual improvements, regional expansion, interoperability, AI, security and tests. Current priority: expand authorized historical search beyond the first library catalog that answers. The local-case search remains separate from the new external-search pilot.
 
-> **Status: v0.4 experimental archive-search pilot on the v0.3 core.** **Explore case** searches only supplied data. The separate **Search archives** page can make consented, read-only Library of Congress JSON API requests for catalog metadata. Live endpoint success has **not yet been verified** in the development environment; other region archives are still manual leads. Catalog results are not identified relatives.
+> **Status: v0.4 experimental archive-search pilot on the v0.3 core.** **Explore case** searches only supplied data. The separate **Search archives** page can make consented, read-only searches in two library catalogs. The French National Library (BnF) answers (live since 2026-12-29); the Library of Congress has refused the program so far. Both list mostly published works, not civil or parish registers; the archives of the regions below are still manual leads. Catalog results are not identified relatives.
 
 ## What works
 
@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | Browser workbench | **Implemented** | Accessible from `127.0.0.1`; no cloud hosting, accounts or database |
 | Search people / artifacts / claims | **Implemented** | Local case only, text search and safe Latin accent folding |
+| French National Library (BnF) catalog search | **Live, first answers 2026-12-29** | No key; explicit consent; catalog entries of published works only; two of five live requests failed on the connection ([details](docs/ARCHIVE_PILOT.md)) |
 | Library of Congress external catalog pilot | **Offline-tested; no live result yet** | Explicit HTTPS/consent, metadata-only, fixed provider, not a global ancestor registry. The live requests of 2026-12-24 and 2026-12-26 met the archive's "are you human" page, so it is blocked for automated search ([details](docs/ARCHIVE_PILOT.md)); the workbench then offers the same search as a link |
 | Source inspector / proof-group links | **Implemented** | Shows citations, copied source groups, claim links, verbatim names |
 | Regional source directory | **11 profiles** | Ex-USSR, Vietnam, Korea, China, Japan, Taiwan, Philippines, Thailand, Indonesia, Malaysia, India; links must be checked at use time |
@@ -26,7 +27,7 @@
 ### Screens and workflow
 
 - **Explore case** — open a local JSON case or GEDCOM 5.5.1 file, search people or citations, inspect evidence without losing original spelling. The family connections map shows one generation around a selected person, with warnings and source groups.
-- **Search archives** — explicit read-only Library of Congress query, source links, access warnings, and manual addition as **unverified lead** to browser-held case. [Pilot limits](docs/ARCHIVE_PILOT.md).
+- **Search archives** — explicit read-only query to the library the user chooses, source links, access warnings, and manual addition as **unverified lead** to browser-held case. [Pilot limits](docs/ARCHIVE_PILOT.md).
 - **Archive directory** — country and historical-region filtering, institution links and access notices. Portal links are **not** live connectors.
 - **Research assistant** — region-aware planning and tool trace; optional model uses **whitelisted** operations to search the *local* case and audit sources.
 - **Evidence review** — audit failures, claims and independent source groups. No claim is ever automatically approved.
@@ -92,7 +93,7 @@ See [GEDCOM import limits](docs/GEDCOM_551.md). Do not commit imported files or 
 
 ## Archive pilot limits and tests
 
-The first external provider uses the documented Library of Congress JSON API (no API key). This code rate-limits calls to one every five seconds, requires explicit consent and keeps catalog leads in memory unless a user downloads the private case JSON. Live API compatibility and international archive coverage are not yet verified. See [ARCHIVE_PILOT](docs/ARCHIVE_PILOT.md) and [v0.4 QA](docs/QA_V04_PILOT.md).
+The external providers are the SRU interface of the French National Library and the Library of Congress JSON API (no API key for either). This code rate-limits calls to one every five seconds per library, requires explicit consent and keeps catalog leads in memory unless a user downloads the private case JSON. The Library of Congress has not answered yet, and there is no coverage of national archives. See [ARCHIVE_PILOT](docs/ARCHIVE_PILOT.md) and [v0.4 QA](docs/QA_V04_PILOT.md).
 
 ## Verification
 
