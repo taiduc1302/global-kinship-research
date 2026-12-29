@@ -46,7 +46,7 @@ Owner: Global Kinship Research maintainers. Updated: 2026-11-18. **No issue or a
 - [x] Add a narrow, consent-gated read-only Library of Congress JSON metadata adapter and separate online UI with original record links, explicit error/no-results states, and manual **unverified** catalog-lead capture.
 - [ ] Expand to a provider-neutral contract and additional archives after terms/coverage reviews.
 - [x] Add offline transport/HTTP/browser tests for privacy, source identity, duplicate URLs, missing sources, rate limits, no-result and error states.
-- [ ] Complete a **real** lawful API query with stable source ID and confirm live schema across collections. The first live request (2026-12-24 UTC) was answered with the archive's "are you human" page, so no live API success is claimed ([details](ARCHIVE_PILOT.md)).
+- [ ] Complete a **real** lawful API query with stable source ID and confirm live schema across collections. The live requests of 2026-12-24 and 2026-12-26 (UTC) were answered with the archive's "are you human" page, so no live API success is claimed and the Library of Congress is BLOCKED for automated search; the link for a person stays. Next provider to look at: the National Archives of Korea, which needs an issued key ([details](ARCHIVE_PILOT.md)).
 - [ ] Keep cosmetic redesign, historical visual maps and full multi-generation tree in [PRODUCT_BACKLOG.md](PRODUCT_BACKLOG.md) until the live search works.
 
 **Pilot docs:** [ARCHIVE_PILOT.md](ARCHIVE_PILOT.md) and [QA_V04_PILOT.md](QA_V04_PILOT.md). The other 11 regional guides remain manual-only research routes, not live search connectors.
