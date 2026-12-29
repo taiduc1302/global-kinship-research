@@ -10,7 +10,7 @@ import socket
 
 from kinship.agent import OpenAICompatibleClient, ResearchAgent
 from kinship.gedcom import import_gedcom
-from kinship.online import ArchiveSearchError, LibraryOfCongressSearch, COLLECTIONS, _item_url
+from kinship.online import ArchiveSearchError, LibraryOfCongressSearch, COLLECTIONS, _item_url, _source_id
 from kinship.matching import compare_catalog_lead
 from kinship.graph import relationship_graph
 from kinship.audit import audit_case
@@ -174,7 +174,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 # never claim an arbitrary link is an official catalog record.
                 canonical = _item_url(record.get("record_url"))
                 if (record.get("provider_id") != "loc" or canonical is None
-                        or canonical != record.get("record_id") or canonical != record.get("record_url")):
+                        or canonical != record.get("record_id") or canonical != record.get("record_url")
+                        or record.get("source_id") != _source_id(canonical)):
                     raise ValueError("Only well-formed Library of Congress catalog leads are supported")
                 people = case.get("people")
                 if not isinstance(people, list):
@@ -187,7 +188,7 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 if not isinstance(claims, list) or not isinstance(artifacts, list):
                     raise ValueError("Case claims and artifacts must be lists")
                 claim_ids = {art_id for claim in claims if isinstance(claim, dict)
-                             and claim.get("subject_id") == person_id
+                             and person_id in (claim.get("subject_id"), claim.get("object_id"))
                              for art_id in (claim.get("artifact_ids") if isinstance(claim.get("artifact_ids"), list) else [])}
                 groups = [art.get("independence_group") for art in artifacts
                           if isinstance(art, dict) and art.get("id") in claim_ids

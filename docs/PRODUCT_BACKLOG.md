@@ -108,7 +108,7 @@ The shipped pilot UI has **Explore case (local)**, **Search archives (experiment
 
 | ID | Priority / status | Missing capability | Completion target |
 | --- | --- | --- | --- |
-| GKR-F01 | P1 / PARTIAL | GEDCOM 5.5.1 broader field support, adoption/relationship qualifiers, repository links and source references; test imported real third-party *non-private* samples. | Explicit compatibility matrix; no ambiguity silently repaired; round-trip invariants where supported. |
+| GKR-F01 | P1 / PARTIAL | GEDCOM 5.5.1 broader field support, adoption/relationship qualifiers, repository links and source references; more third-party *non-private* samples ([first 23 files](GEDCOM_551.md#files-from-real-programs), 2026-12-24). | Explicit compatibility matrix; no ambiguity silently repaired; round-trip invariants where supported. |
 | GKR-F02 | P1 / NOT STARTED | GEDCOM 5.5.1 **export**, deterministic mapping to evidence model and warnings for lost information. | Source pointers and original names preserved; import/export tests with known fixtures. |
 | GKR-F03 | P2 / NOT STARTED | GEDCOM 7 import/export, GEDZIP and older encodings such as ANSEL (after rights/security review). | Strict version/charset detection, no destructive conversion and separate compatibility tests. |
 | GKR-F04 | P1 / NOT STARTED | Private original image/document viewer and source metadata storage strategy. | Permission-controlled originals and derivatives clearly distinct; local encryption before persistence of personal scans. |

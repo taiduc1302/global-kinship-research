@@ -134,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(json.dumps(case, ensure_ascii=False, indent=2), encoding="utf-8")
             print(f"Imported {len(case['people'])} people; private destination: {target}")
+            for note in case["import_metadata"]["warnings"]:
+                print(f"Note: {note}")
         elif args.command == "graph":
             _output(relationship_graph(_read_case(args.case_file)))
         elif args.command == "search":

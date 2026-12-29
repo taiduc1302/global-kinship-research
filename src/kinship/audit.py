@@ -85,6 +85,9 @@ def audit_case(case: Mapping) -> Audit:
             for name in names:
                 if not isinstance(name, Mapping) or not isinstance(name.get("original"), str) or not name.get("original", "").strip():
                     error("person.name.original", f"Person {pid}: every name requires original text")
+                elif not isinstance(name.get("other_readings", []), list) or not all(
+                        isinstance(reading, str) for reading in name.get("other_readings", [])):
+                    error("person.name.other_readings", f"Person {pid}: other readings of a name must be a list of texts")
         if person.get("living") is not None and not isinstance(person.get("living"), bool):
             error("person.living", f"Person {pid}: living must be true, false or null")
         if visibility == "public_historical" and person.get("living") is not False:

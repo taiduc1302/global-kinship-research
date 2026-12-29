@@ -88,6 +88,8 @@ async function useCase(value, label) {
   clear($('detail-body'));
   $('detail-body').append(make('div', 'empty', 'Choose a record on the left to inspect its citations and source group.'));
   renderEvidence();
+  // An open comparison lists the people of the case before; the same ID can be another person now.
+  document.querySelectorAll('.catalog-compare-panel').forEach(panel => panel.remove());
   document.dispatchEvent(new CustomEvent('kinship-case-loaded', {detail: {case: value}}));
 }
 function kindSymbol(kind) { return kind === 'people' ? '◉' : kind === 'artifacts' ? '▤' : '◇'; }
@@ -118,7 +120,10 @@ function renderPerson(detail) {
   chip(tags, p.living === true ? 'Living · private' : p.living === false ? 'Recorded as deceased' : 'Living status unknown', p.living !== false ? 'negative' : '');
   root.append(tags);
   let s = section(root, 'Original name forms');
-  (p.names || []).forEach(n => appendText(s, `${n.original}${n.language ? ' · ' + n.language : ''}${n.script ? ' / ' + n.script : ''}`, 'p', 'detail-ref'));
+  (p.names || []).forEach(n => {
+    appendText(s, `${n.original}${n.language ? ' · ' + n.language : ''}${n.script ? ' / ' + n.script : ''}`, 'p', 'detail-ref');
+    if (n.other_readings?.length) appendText(s, `Also searched and compared as: ${n.other_readings.join(' | ')}`, 'p', 'small-note');
+  });
   s = section(root, 'Research claims linked to this person');
   if (!detail.claims.length) appendText(s, 'No claims cited in this case.', 'p', 'small-note');
   detail.claims.forEach(c => appendText(s, `${c.id} · ${c.type} · ${c.status} · ${c.artifact_ids?.join(', ') || 'no sources'}`, 'p', 'detail-ref'));
@@ -300,6 +305,8 @@ function createCatalogComparison(record, article) {
       for (const signal of result.signals || []) {
         appendText(output, `${signal.type}: ${signal.interpretation}`, 'p', 'detail-ref');
       }
+      const groups = result.existing_independent_source_groups;
+      appendText(output, `Independent source groups already cited for this person in your case: ${groups.length ? `${groups.length} (${groups.join(', ')})` : 'none'}.`, 'p', 'detail-ref');
       appendText(output, `Independent source groups added: ${result.new_independent_source_count}. No identity or family relationship was confirmed.`, 'p', 'small-note');
     } catch (error) {
       output.replaceChildren(make('p', 'small-note', `Comparison unavailable: ${error.message}`));
@@ -333,7 +340,9 @@ async function init() {
       const parsed = await api('/api/import-gedcom', {gedcom: text, region: state.region,
         case_id: 'local-gedcom', question: 'Review the evidence for relationships in this GEDCOM family file'});
       await useCase(parsed.case, 'Private GEDCOM import');
-      notify('Imported family links as hypotheses; verify each original source.');
+      const notes = parsed.case.import_metadata?.warnings?.length || 0;
+      notify('Imported family links as hypotheses; verify each original source.' +
+        (notes ? ` What was left out or is missing is listed in the downloaded case JSON, under import_metadata.warnings (${notes} ${notes === 1 ? 'note' : 'notes'}).` : ''));
     } catch (error) { notify(error.message); }
     finally { event.target.value = ''; }
   });

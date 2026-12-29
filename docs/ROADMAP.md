@@ -36,7 +36,8 @@ Owner: Global Kinship Research maintainers. Updated: 2026-11-18. **No issue or a
 - [x] Add read-only relation graph for CLI, agent and local browser; do not infer biological parentage.
 - [x] Add browser GEDCOM picker and one-generation responsive family-connections view.
 - [x] Add synthetic regression tests for Unicode names, broken pointers, cycles, duplicate source pages, privacy and unsupported format versions.
-- [ ] Run on physical Windows workstation and check imported output with independently validated GEDCOM samples.
+- [x] Import public sample files from real programs on Windows; the list of what works and what is refused is in [GEDCOM_551.md](GEDCOM_551.md).
+- [ ] Check imported names, dates and sources against what the original program shows, for at least one file.
 
 ## v0.4 — Actual online historical-record search (PARTIAL pilot, real live-response test still pending)
 

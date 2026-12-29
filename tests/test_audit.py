@@ -48,6 +48,13 @@ class EvidenceAuditTests(unittest.TestCase):
         case["claims"][0]["artifact_ids"] = ["A404"]
         self.assertIn("claim.artifact_missing", [f.code for f in audit_case(case).findings])
 
+    def test_other_readings_of_a_name_are_texts(self):
+        for readings, ok in ((["Another Reading"], True), ([], True), ("Another Reading", False), ([7], False), (None, False)):
+            with self.subTest(readings=readings):
+                case = fixture()
+                case["people"][0]["names"][0]["other_readings"] = readings
+                self.assertEqual("person.name.other_readings" not in {f.code for f in audit_case(case).findings}, ok)
+
     def test_duplicate_person_ids(self):
         case = fixture()
         case["people"].append(copy.deepcopy(case["people"][0]))
