@@ -22,11 +22,11 @@ function statusMessage(message, error = false) {
   statusRoot.textContent = message;
   statusRoot.classList.toggle('is-error', error);
 }
-function archiveLink(url) {
+function archiveLink(url, label = 'Inspect original catalog item') {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' || parsed.hostname !== 'www.loc.gov') return null;
-    const link = textElement('a', 'source-link', 'Inspect original catalog item');
+    const link = textElement('a', 'source-link', label);
     link.href = parsed.href;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
@@ -116,7 +116,10 @@ async function searchArchives(page) {
     const data = await response.json();
     if (version !== searchVersion) return;
     if (!response.ok) {
-      const wait = data.retry_after_seconds ? ` Retry after ${data.retry_after_seconds} seconds.` : '';
+      const seconds = data.retry_after_seconds;
+      const wait = !seconds ? '' : `. Retry after ${seconds >= 120 ? `${Math.ceil(seconds / 60)} minutes` : `${seconds} seconds`}`;
+      const link = archiveLink(data.open_in_browser_url, 'Open this search at the Library of Congress');
+      if (link) resultsRoot.append(link); // the person searches there; this program was refused
       throw new Error((data.error || `Archive request returned HTTP ${response.status}`) + wait);
     }
     if (!data.record_search_executed) throw new Error('Archive search was not executed');

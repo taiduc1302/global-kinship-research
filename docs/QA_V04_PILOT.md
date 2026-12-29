@@ -22,3 +22,22 @@
 - `python scripts/browser_smoke_online.py`: **PASS** on 1440x900 and 390x844; review-person button opens local selector, returns evidence caution, and does not change person/claim counts.
 - No real names or source images were used; the external archive transport was **synthetic**. This does not validate the live Library of Congress API, direct browser-to-loopback network path, cross-region archive APIs, physical Windows launcher or historical identity.
 - The user must make the comparison explicitly; it does not send private case details to the external archive. Source metadata is not independent proof or an identity match.
+
+## 2026-12-23 First run on a physical Windows PC, first live archive request
+
+Windows 11, Python 3.14. The suite had only been run on Linux before; 4 of its 112 tests failed here. Each fault below now has a test that fails with the old code.
+
+| Found | Fixed |
+|---|---|
+| The launcher stopped with an error when another program used port 8765 | It takes the next free port and shows the address |
+| Two workbenches could share one port without an error, because Windows allows that by default. Another program could have received family records typed into the page | The port is asked for exclusively |
+| The CLI stopped with an encoding error when its output was piped or redirected and held Vietnamese or Korean text (the four failed tests) | Output is always UTF-8 |
+| The answer to a refused request (too large, wrong origin or type) was often lost, because Windows resets a connection that still holds unread data. The client got a network error, and the release check failed because of it | The rest of the request is read before the answer |
+| The archive's "are you human" page was reported as a plain refusal, and the next click sent the next request | Named, paused, and offered as a link for the person |
+| The number of result pages was shown as the number of items | The documented item count is used |
+
+- `python -m unittest discover -s tests`: **119 passed** (112 before, plus 7).
+- `python scripts/browser_smoke_online.py` (headless Chromium, synthetic archive answers): **PASS** at 1440x900 and 390x844, now including the human check, its link and the pause.
+- The launcher was started by `cmd.exe`, also with the Unix line ends that a downloaded ZIP has. A stand-in replaced the browser.
+- Live request to the Library of Congress: **refused by a human check**, see [ARCHIVE_PILOT.md](ARCHIVE_PILOT.md). No live result is claimed.
+- **Not run:** a real double-click with a visible browser, a local AI model, real GEDCOM files.

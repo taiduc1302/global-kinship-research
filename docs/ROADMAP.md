@@ -23,7 +23,8 @@ Owner: Global Kinship Research maintainers. Updated: 2026-11-18. **No issue or a
 - [x] Keep official archive leads separately labeled **manual-only** and **not searched**.
 - [x] Conservative Ex-USSR CSV importer retaining raw columns, negative search logs and provenance.
 - [x] Extend Python unit/HTTP/agent and browser-smoke tests using synthetic records.
-- [ ] Run double-click Windows launcher on a real Windows workstation (not covered by Linux container).
+- [x] Run the Windows launcher on a real Windows workstation: started by `cmd.exe` on Windows 11 with Python 3.14 on 2026-12-23. It failed when another program used port 8765 and now takes the next free port ([QA](QA_V04_PILOT.md)).
+- [ ] A person double-clicks the launcher once and looks at the page (in that run a stand-in replaced the browser).
 - [ ] Validate real local Ollama tool calls with selected model (fake client covered now; no live model endpoint was used).
 
 **v0.2 exit gate:** local Python suite passes, desktop/mobile browser interaction passes, no private data in repo, no production claim of live archive searching, no mandatory GitHub Actions.
@@ -44,7 +45,7 @@ Owner: Global Kinship Research maintainers. Updated: 2026-11-18. **No issue or a
 - [x] Add a narrow, consent-gated read-only Library of Congress JSON metadata adapter and separate online UI with original record links, explicit error/no-results states, and manual **unverified** catalog-lead capture.
 - [ ] Expand to a provider-neutral contract and additional archives after terms/coverage reviews.
 - [x] Add offline transport/HTTP/browser tests for privacy, source identity, duplicate URLs, missing sources, rate limits, no-result and error states.
-- [ ] Complete a **real** lawful API query with stable source ID and confirm live schema across collections. Development environment outbound DNS is blocked; no live API success is claimed.
+- [ ] Complete a **real** lawful API query with stable source ID and confirm live schema across collections. The first live request (2026-12-24 UTC) was answered with the archive's "are you human" page, so no live API success is claimed ([details](ARCHIVE_PILOT.md)).
 - [ ] Keep cosmetic redesign, historical visual maps and full multi-generation tree in [PRODUCT_BACKLOG.md](PRODUCT_BACKLOG.md) until the live search works.
 
 **Pilot docs:** [ARCHIVE_PILOT.md](ARCHIVE_PILOT.md) and [QA_V04_PILOT.md](QA_V04_PILOT.md). The other 11 regional guides remain manual-only research routes, not live search connectors.

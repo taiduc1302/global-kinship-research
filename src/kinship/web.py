@@ -5,6 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlsplit
 import json
+import os
+import socket
 
 from kinship.agent import OpenAICompatibleClient, ResearchAgent
 from kinship.gedcom import import_gedcom
@@ -18,6 +20,8 @@ from kinship.profiles import REGISTRY, get_profile
 from kinship.research import artifact_detail, case_summary, person_detail, search_case
 
 MAX_BODY = 1_200_000  # Bounded for UTF-8 GEDCOM text inside JSON
+MAX_SKIPPED = 32_000_000  # of a refused request
+PORTS_TO_TRY = 20  # after the wanted one, when the next free port may be used
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"),
           "/styles.css": ("styles.css", "text/css; charset=utf-8"),
@@ -28,11 +32,19 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
 
 class Workbench(ThreadingHTTPServer):
     daemon_threads = True
+    # "Reuse" on Windows means that another program can take the same port without an error and receive the family
+    # records meant for this page. There the port is asked for exclusively instead.
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, address, model=None, archive_client=None):
         super().__init__(address, WorkbenchHandler)
         self.model_client = model
         self.archive_client = archive_client if archive_client is not None else LibraryOfCongressSearch()
+
+    def server_bind(self) -> None:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows only
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 class WorkbenchHandler(BaseHTTPRequestHandler):
@@ -70,6 +82,20 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
         host = urlsplit("http://" + self.headers.get("Host", ""))
         return (url.scheme == "http" and url.hostname == host.hostname and
                 url.port == host.port and url.username is None and url.password is None)
+
+    def _refuse(self, message: str, status: int) -> None:
+        """Answer without using the body, but read it first. If it stays unread, Windows resets the connection and
+        the client gets a network error instead of this message."""
+        try:
+            left = min(int(self.headers.get("Content-Length", "0")), MAX_SKIPPED)
+        except ValueError:
+            left = 0
+        while left > 0:
+            part = self.rfile.read(min(left, 65536))
+            if not part:
+                break
+            left -= len(part)
+        self._respond({"error": message}, status)
 
     def do_GET(self):
         if not self._valid_host():
@@ -110,15 +136,15 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self._valid_host() or not self._valid_origin():
-            return self._respond({"error": "Forbidden request origin"}, 403)
+            return self._refuse("Forbidden request origin", 403)
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
-            return self._respond({"error": "Only application/json is accepted"}, 415)
+            return self._refuse("Only application/json is accepted", 415)
         try:
             size = int(self.headers.get("Content-Length", "-1"))
         except ValueError:
             return self._respond({"error": "Invalid Content-Length"}, 400)
         if size < 0 or size > MAX_BODY:
-            return self._respond({"error": "Request too large or missing Content-Length"}, 413)
+            return self._refuse("Request too large or missing Content-Length", 413)
         try:
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
@@ -196,13 +222,26 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             return self._respond({"error": "Request failed without saving or publishing data"}, 500)
 
 
+def open_workbench(port: int, *, model=None, next_free_port: bool = False) -> Workbench:
+    """The workbench on this port or, if allowed and the port is taken, on the next free one."""
+    last = min(port + PORTS_TO_TRY, 65535) if next_free_port and port else port
+    for number in range(port, last):
+        try:
+            return Workbench(("127.0.0.1", number), model=model)
+        except OSError:
+            continue
+    return Workbench(("127.0.0.1", last), model=model)
+
+
 def serve(port: int = 8765, *, model: str | None = None,
           endpoint: str = "http://127.0.0.1:11434/v1/chat/completions",
-          allow_remote: bool = False, open_browser: bool = False) -> None:
+          allow_remote: bool = False, open_browser: bool = False, next_free_port: bool = False) -> None:
     if not isinstance(port, int) or not (0 <= port <= 65535):
         raise ValueError("Port must be between 0 and 65535")
     client = OpenAICompatibleClient(model, endpoint, allow_remote=allow_remote) if model else None
-    with Workbench(("127.0.0.1", port), model=client) as server:
+    with open_workbench(port, model=client, next_free_port=next_free_port) as server:
+        if port and server.server_port != port:
+            print(f"Port {port} is used by another program, so the workbench uses {server.server_port}.", flush=True)
         url = f"http://127.0.0.1:{server.server_port}"
         print(f"Local-only workbench: {url}", flush=True)
         if open_browser:

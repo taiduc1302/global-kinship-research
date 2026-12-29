@@ -11,10 +11,10 @@ CASE = ROOT / "examples" / "synthetic-vietnam-korea-case.json"
 
 
 class CLITests(unittest.TestCase):
-    def invoke(self, *args):
-        env = dict(os.environ)
+    def invoke(self, *args, **variables):
+        env = dict(os.environ, **variables)
         env["PYTHONPATH"] = str(ROOT / "src")
-        return subprocess.run([sys.executable, "-m", "kinship", *map(str, args)], env=env, capture_output=True, text=True, check=False)
+        return subprocess.run([sys.executable, "-m", "kinship", *map(str, args)], env=env, capture_output=True, encoding="utf-8", check=False)
 
     def test_cli_profiles(self):
         p = self.invoke("profiles")
@@ -31,6 +31,13 @@ class CLITests(unittest.TestCase):
         p = self.invoke("plan", "vietnam", "--name", "Nguyễn")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(json.loads(p.stdout)["status"], "draft-not-searched")
+
+    def test_names_survive_an_old_windows_code_page(self):
+        # what Windows gives a piped or redirected output by default
+        for name in ("Nguy\u1ec5n", "\uae40\ud558\ub298", "\u0418\u0432\u0430\u043d\u043e\u0432"):
+            p = self.invoke("plan", "korea", "--name", name, PYTHONIOENCODING="cp1252")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn(name, p.stdout)
 
     def test_cli_sources(self):
         p = self.invoke("sources", "--region", "china")

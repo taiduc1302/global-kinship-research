@@ -7,7 +7,7 @@ The pilot searches publicly available metadata of selected digital collections a
 
 | Institution | Verified developer documentation | API access | Decision |
 | --- | --- | --- | --- |
-| U.S. Library of Congress | https://www.loc.gov/apis/json-and-yaml/ and https://www.loc.gov/apis/json-and-yaml/requests/endpoints/ | Public JSON API, **no API key**; official rate limit **20 requests per minute**; digitized collections and metadata, not the entire library catalog | **Connected as a pilot in code**, live-response acceptance test pending independent network access |
+| U.S. Library of Congress | https://www.loc.gov/apis/json-and-yaml/ and https://www.loc.gov/apis/json-and-yaml/requests/endpoints/ | Public JSON API, **no API key**; official rate limit **20 requests per minute**; digitized collections and metadata, not the entire library catalog | **Connected as a pilot in code**; no live result yet, the first live request met a human check (see the end of this page) |
 | U.S. National Archives (NARA) | https://www.archives.gov/research/catalog/help/api and https://www.archives.gov/research/catalog/help/api-getting-started | Catalog API v2 requires an issued API key | **BLOCKED until an issued key and usage review**; no key was used or committed |
 | Europeana | https://www.europeana.eu/en/how-to-register-for-and-manage-an-api-key | API key required | Candidate for future evaluation; **not connected** |
 | Vietnam, China, Korea and other region profiles | See [SOURCE_REVIEW.md](SOURCE_REVIEW.md), [profiles.py](../src/kinship/profiles.py) | Most referenced pages are portals/finding aids, not documented open search APIs | **Manual leads only**, no silent scraping or invented results |
@@ -21,12 +21,13 @@ Rights for individual Library of Congress items vary. Viewing an item online doe
 - Supported collections are `manuscripts`, `newspapers` and `all` (`/search/` can also return contemporary website content). Query params follow the official `fo=json`, `at=results,pagination`, `q`, `c`, `sp`, `dates` contract.
 - Fixed trusted outbound host `https://www.loc.gov`; no user-configurable provider URL, cookies, credentials, archive scraping, redirect following, OAuth bypass or infinite retries.
 - Single requests are rate-limited to one every **5 seconds** per local server process (no more than 12/min); maximum 10 records/page, five pages, 9-second timeout and 1.5-MB response bound. Overload and access errors are surfaced as errors, **never as zero matches**.
+- When the Library answers with its "are you human" page or with 429, the page says so and sends nothing for ten minutes or one hour. After the human check it also offers the same search as a link for the person to open. The adapter never tries to answer or avoid that check.
 - Results include provider record URL/ID, source ID, unaltered catalog title and available date/place, optional contributor/rights metadata, query and UTC timestamp. Duplicate same-item URLs within a page are not repeated. There is no scored identity match and no automatic linking to a person.
 - **Add as unverified lead** creates a metadata-only artifact in the user's current browser-held case; it sets `visibility=private` and does not create a genealogy claim. The user must explicitly click **Download current case JSON** to retain it; save outside a public repository.
 
 ## What the implementation does NOT do
 
-- No verified live successful Library of Congress API response was obtained from the development environment (outbound DNS and direct browser-to-localhost navigation are blocked). The adapter is implemented from current official documentation and tested against strictly synthetic HTTP/JSON fixtures; production live compatibility is still a gate.
+- No live successful Library of Congress API response has been obtained yet. The adapter is implemented from current official documentation and tested against strictly synthetic HTTP/JSON fixtures; production live compatibility is still a gate.
 - No cross-provider archive search, person identification, matching to a supplied GEDCOM person, record authenticity checking, extended source provenance review, automatic real-family linking, remote hosting, cloud backup or protected data acquisition.
 - Some archive fields vary by collection and era; absent data are left unknown and unusable/noncanonical links are omitted rather than fabricated. Catalog search is **not** an exhaustive historical search, and results for a name may refer to different people or only mention the name in another context.
 
@@ -38,6 +39,14 @@ python scripts/browser_smoke_online.py  # optional Playwright + Chromium; synthe
 ```
 
 The Python tests use an injected fake provider transport with the **real local HTTP server**, assert that consent is required, and verify malformed links, 429, missing metadata, timeouts, source IDs and no kinship claims. Browser smoke uses the actual shipped HTML/CSS/JS and Python API at 1440x900 and 390x844 through a loopback bridge. No paid CI, API keys or real family information required.
+
+### First live attempt — 2026-12-24, 04:57 UTC
+
+- **Sent:** one search through the shipped code (page request, local server, adapter) for the neutral word `lighthouse`, collection `manuscripts`, page 1, without place or years. For this test a generic client name replaced the program's own. A request one minute earlier was also sent; its answer was not recorded because of an error in the test script.
+- **Answer:** HTTP 403, `Content-Type: text/html`, header `Cf-Mitigated: challenge`. That is the Library's "are you human" page, not catalog data. The adapter reported that access was denied and assumed no result.
+- **What the Library says:** under load such pages can appear even below the published limits, and programs should pause: https://www.loc.gov/apis/json-and-yaml/working-within-limits/ . The adapter neither recognised the page nor paused. Both are fixed.
+- **Also found in the documentation:** `pagination.of` is the number of items, `pagination.total` the number of pages: https://www.loc.gov/apis/json-and-yaml/responses/search-results/ . The adapter showed the number of pages as the number of items. Fixed, and the synthetic answers in the tests now have the documented form.
+- **Not learned:** whether the check depends on the load of that day, the network or the client name. It must not be worked around, for example by posing as a browser.
 
 ### Live provider acceptance — pending
 

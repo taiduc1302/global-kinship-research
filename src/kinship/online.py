@@ -22,6 +22,9 @@ COLLECTIONS = {"manuscripts": "/manuscripts/", "newspapers": "/newspapers/", "al
 MAX_PAGE = 5
 PAGE_SIZE = 10
 MIN_INTERVAL_SECONDS = 5  # < 20 calls/min published by Library of Congress.
+# No further request after a refusal: an hour for 429 (the length of the published block), ten minutes for the
+# "are you human" page the Library shows under load. https://www.loc.gov/apis/json-and-yaml/working-within-limits/
+PAUSE_AFTER_REFUSAL_SECONDS = {"provider_rate_limited": 3600, "provider_challenge": 600}
 MAX_RESPONSE_BYTES = 1_500_000
 
 
@@ -31,12 +34,16 @@ class ArchiveSearchError(ValueError):
         self.code = code
         self.http_status = http_status
         self.retry_after = retry_after
+        self.browser_url = None  # the same search for a person to open, when the program itself was refused
 
     def as_dict(self):
         value = {"error": str(self), "code": self.code, "provider": PROVIDER_ID,
-                 "record_search_executed": self.code not in {"consent_required", "invalid_query", "rate_limited"}}
+                 "record_search_executed": self.code not in {"consent_required", "invalid_query", "rate_limited",
+                                                             "provider_challenge"}}
         if self.retry_after is not None:
             value["retry_after_seconds"] = self.retry_after
+        if self.browser_url is not None:
+            value["open_in_browser_url"] = self.browser_url
         return value
 
 
@@ -57,6 +64,8 @@ def _transport(url: str) -> dict:
             if len(raw) > MAX_RESPONSE_BYTES:
                 raise ArchiveSearchError("provider_response_too_large", "Archive response exceeded the safety limit", 502)
     except HTTPError as exc:
+        if exc.headers.get("cf-mitigated", "").lower() == "challenge":  # seen live on 2026-12-24 with status 403
+            raise ArchiveSearchError("provider_challenge", "Library of Congress is asking visitors to confirm that they are human. This program does not do that, so no search was made", 503) from None
         if exc.code == 429:
             raise ArchiveSearchError("provider_rate_limited", "Archive rate limit reached; retry later", 429) from None
         if exc.code in {401, 403}:
@@ -137,7 +146,7 @@ def _normalize_response(payload, request: dict, endpoint: str) -> dict:
         records.append(record)
     pagination = payload.get("pagination")
     meta = pagination if isinstance(pagination, dict) else {}
-    total = meta.get("total")
+    total = meta.get("of")  # number of items; the field called "total" is the number of pages
     if not isinstance(total, int) or isinstance(total, bool) or total < 0:
         total = None
     has_next = bool(meta.get("next")) if meta else False
@@ -160,7 +169,7 @@ def _normalize_response(payload, request: dict, endpoint: str) -> dict:
 
 
 class LibraryOfCongressSearch:
-    """One request per explicit search, bounded throttle, no hidden retries."""
+    """One request per explicit search, bounded throttle, a pause after a refusal, no hidden retries."""
 
     def __init__(self, *, fetch=None, clock=None, interval: float = MIN_INTERVAL_SECONDS):
         self.fetch = fetch or _transport
@@ -168,6 +177,7 @@ class LibraryOfCongressSearch:
         self.interval = interval
         self._lock = Lock()
         self._previous = float("-inf")
+        self._paused_until = float("-inf")
 
     def search(self, *, name, place="", start_year=None, end_year=None,
                collection="manuscripts", page=1, consent=False) -> dict:
@@ -197,14 +207,24 @@ class LibraryOfCongressSearch:
         endpoint = "https://www.loc.gov" + COLLECTIONS[collection]
         url = endpoint + "?" + urlencode(params)
         with self._lock:
-            elapsed = self.clock() - self._previous
+            now = self.clock()
+            if now < self._paused_until:
+                raise ArchiveSearchError("rate_limited", "Library of Congress refused the last request, so no new one is sent yet", 429,
+                                         max(1, int(self._paused_until - now + 0.999)))
+            elapsed = now - self._previous
             if elapsed < self.interval:
                 delay = max(1, int(self.interval - elapsed + 0.999))
                 raise ArchiveSearchError("rate_limited", "Please wait before making another archive request", 429, delay)
-            self._previous = self.clock()
+            self._previous = now
         try:
             raw = self.fetch(url)
-        except ArchiveSearchError:
+        except ArchiveSearchError as exc:
+            if exc.code in PAUSE_AFTER_REFUSAL_SECONDS:
+                exc.retry_after = PAUSE_AFTER_REFUSAL_SECONDS[exc.code]
+                with self._lock:
+                    self._paused_until = self.clock() + exc.retry_after
+            if exc.code == "provider_challenge":
+                exc.browser_url = endpoint + "?" + urlencode({k: params[k] for k in ("q", "dates") if k in params})
             raise
         except (OSError, ValueError, TimeoutError):
             raise ArchiveSearchError("provider_unavailable", "Archive request failed; no results were assumed", 503) from None

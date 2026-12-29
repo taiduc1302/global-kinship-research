@@ -14,11 +14,11 @@ if not errorlevel 1 (
   set "PYTHON_CMD=python"
 )
 set "PYTHONPATH=%CD%\src"
-echo Starting Global Kinship Research locally on http://127.0.0.1:8765
+echo Starting Global Kinship Research on this computer. Its address appears below.
 echo This window must stay open. Close it to stop the local research server.
 echo No family data is uploaded by the application.
-%PYTHON_CMD% -m kinship serve --port 8765 --browser
+%PYTHON_CMD% -m kinship serve --port 8765 --next-free-port --browser
 if errorlevel 1 (
-  echo Could not start the local server. Another app might already be using port 8765.
+  echo Could not start the local server. The line above says why.
   pause
 )

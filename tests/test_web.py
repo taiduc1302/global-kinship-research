@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from kinship.web import Workbench
+from kinship.web import Workbench, open_workbench
 
 
 class WebServerTests(unittest.TestCase):
@@ -120,6 +120,30 @@ class WebServerTests(unittest.TestCase):
         request = Request(self.host+'/api/regions', headers={'Host':'evil.example'})
         with self.assertRaises(HTTPError) as e: urlopen(request, timeout=4)
         self.assertEqual(e.exception.code, 403)
+
+    def test_refusal_reaches_the_client_whatever_it_sends(self):
+        # Windows resets a connection that is closed with unread data, and the answer is lost with it.
+        case = 'x' * 1_000_000
+        for _ in range(5):
+            status, _, _ = self.req('/api/audit', {'case': case}, {'Origin': 'https://evil.example'})
+            self.assertEqual(status, 403)
+        status, data, _ = self.req('/api/audit', {'case': case * 2})
+        self.assertEqual(status, 413)
+        self.assertIn('too large', data['error'])
+
+    def test_port_is_never_shared(self):
+        # On Windows a second program could take the same port and receive the family records typed into this page.
+        with self.assertRaises(OSError):
+            Workbench(('127.0.0.1', self.port)).server_close()
+
+    def test_next_free_port_only_when_asked(self):
+        with self.assertRaises(OSError):
+            open_workbench(self.port).server_close()
+        other = open_workbench(self.port, next_free_port=True)
+        try:
+            self.assertGreater(other.server_port, self.port)
+        finally:
+            other.server_close()
 
     def test_reject_bad_region(self):
         status, data, _ = self.req('/api/sources?region=unknown')
