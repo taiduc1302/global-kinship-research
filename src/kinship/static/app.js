@@ -245,11 +245,15 @@ function downloadCase() {
   notify('Case JSON downloaded. Store it privately; do not commit family data to public GitHub.');
 }
 
+const LEAD_ADDRESSES = {
+  loc: ['Library of Congress', /^https:\/\/www\.loc\.gov\/(item|resource)\//],
+  bnf: ['Bibliothèque nationale de France', /^https:\/\/catalogue\.bnf\.fr\/ark:\/12148\/cb[0-9a-z]+$/],
+};
 async function acceptArchiveLead(record) {
   if (!state.case) throw new Error('Open a local case before adding a research lead.');
-  if (!record || record.provider_id !== 'loc' || !record.source_id ||
-      !/^https:\/\/www\.loc\.gov\/(item|resource)\//.test(record.record_url || '')) {
-    throw new Error('Only source links from the approved Library of Congress catalog are accepted.');
+  const [library, address] = LEAD_ADDRESSES[record?.provider_id] || [];
+  if (!library || !record.source_id || !address.test(record.record_url || '')) {
+    throw new Error('Only source links from the connected library catalogs are accepted.');
   }
   if ((state.case.artifacts || []).some(a => a.url === record.record_url)) {
     notify('This archive item is already listed in the current case.'); return;
@@ -262,12 +266,12 @@ async function acceptArchiveLead(record) {
     throw new Error('An artifact with that ID already exists; review sources manually.');
   }
   updated.artifacts.push({
-    id: nextId, citation: `${record.title_as_cataloged || 'Untitled archive item'}; Library of Congress; ${record.date_as_cataloged || 'date unknown'}; ${record.record_url}`,
+    id: nextId, citation: `${record.title_as_cataloged || 'Untitled archive item'}; ${library}; ${record.date_as_cataloged || 'date unknown'}; ${record.record_url}${record.retrieved_at_utc ? `; retrieved ${record.retrieved_at_utc.slice(0, 10)}` : ''}`,
     independence_group: `catalog:${record.record_url}`,
     access: record.access_restricted ? 'restricted' : 'unknown',
     url: record.record_url,
     notes: 'Unverified external catalog lead only; original record and person identity not reviewed.',
-    research_status: 'unreviewed_lead', provider_id: 'loc',
+    research_status: 'unreviewed_lead', provider_id: record.provider_id,
   });
   await useCase(updated, 'Private case + catalog lead');
   notify('Unverified catalog lead added in browser memory. Download your case JSON to keep it. No relationship was created.');

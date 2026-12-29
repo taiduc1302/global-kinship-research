@@ -10,7 +10,7 @@ import socket
 
 from kinship.agent import OpenAICompatibleClient, ResearchAgent
 from kinship.gedcom import import_gedcom
-from kinship.online import ArchiveSearchError, LibraryOfCongressSearch, COLLECTIONS, _item_url, _source_id
+from kinship.online import ArchiveSearchError, BnfCatalogSearch, LibraryOfCongressSearch, lead_identity
 from kinship.matching import compare_catalog_lead
 from kinship.graph import relationship_graph
 from kinship.audit import audit_case
@@ -21,6 +21,12 @@ from kinship.research import artifact_detail, case_summary, person_detail, searc
 
 MAX_BODY = 1_200_000  # Bounded for UTF-8 GEDCOM text inside JSON
 MAX_SKIPPED = 32_000_000  # of a refused request
+PROVIDER_FACTS = {  # status and scope as told to the page; sources in docs/ARCHIVE_PILOT.md
+    "bnf": ("available_when_online", "General catalog of the French National Library: books, periodicals, maps and other "
+                                     "published works, not civil or parish registers"),
+    "loc": ("refused_this_program", "U.S. Library of Congress digitized holdings and collection metadata, not a global "
+                                    "vital-record database; both live requests of December 2026 met a human check"),
+}
 PORTS_TO_TRY = 20  # after the wanted one, when the next free port may be used
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"),
@@ -36,10 +42,11 @@ class Workbench(ThreadingHTTPServer):
     # records meant for this page. There the port is asked for exclusively instead.
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, address, model=None, archive_client=None):
+    def __init__(self, address, model=None, archive_clients=None):
         super().__init__(address, WorkbenchHandler)
         self.model_client = model
-        self.archive_client = archive_client if archive_client is not None else LibraryOfCongressSearch()
+        clients = [BnfCatalogSearch(), LibraryOfCongressSearch()] if archive_clients is None else archive_clients
+        self.archive_clients = {client.provider_id: client for client in clients}
 
     def server_bind(self) -> None:
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows only
@@ -114,11 +121,11 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                                   "remote_model": bool(model and model.is_remote)})
         if path == "/api/archive-providers":
             return self._respond({"providers": [{
-                "id": "loc", "name": "Library of Congress", "status": "available_when_online",
-                "collections": list(COLLECTIONS), "external_search": True,
+                "id": client.provider_id, "name": client.provider_name, "status": PROVIDER_FACTS[client.provider_id][0],
+                "collections": list(client.collections), "external_search": True,
                 "personal_identification": False, "manual_review_required": True,
-                "scope": "U.S. Library of Congress digitized holdings and collection metadata, not a global vital-record database",
-            }]})
+                "scope": PROVIDER_FACTS[client.provider_id][1],
+            } for client in self.server.archive_clients.values()]})
         if path == "/api/regions":
             return self._respond({"regions": [{"code": p.code, "name": p.display_name,
                                                  "status": p.status, "sources": len(p.archives)}
@@ -157,12 +164,14 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             elif path == "/api/search":
                 result = search_case(payload["case"], payload["query"], kind=payload.get("kind", "all"))
             elif path == "/api/search-archives":
-                if payload.get("provider_id") != "loc":
-                    raise ArchiveSearchError("invalid_query", "Only the Library of Congress pilot is connected")
-                result = self.server.archive_client.search(
+                provider_id = payload.get("provider_id")
+                client = self.server.archive_clients.get(provider_id) if isinstance(provider_id, str) else None
+                if client is None:
+                    raise ArchiveSearchError("invalid_query", "This archive is not connected")
+                result = client.search(
                     name=payload.get("name"), place=payload.get("place", ""),
                     start_year=payload.get("start_year"), end_year=payload.get("end_year"),
-                    collection=payload.get("collection", "manuscripts"), page=payload.get("page", 1),
+                    collection=payload.get("collection"), page=payload.get("page", 1),
                     consent=payload.get("consent") is True)
             elif path == "/api/compare-catalog-lead":
                 case = payload["case"]
@@ -170,13 +179,13 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 record = payload["record"]
                 if not isinstance(case, dict) or not isinstance(person_id, str) or not isinstance(record, dict):
                     raise ValueError("Case, person ID and catalog record are required")
-                # Only compare metadata from the currently enabled provider, and
+                # Only compare metadata from the connected libraries, and
                 # never claim an arbitrary link is an official catalog record.
-                canonical = _item_url(record.get("record_url"))
-                if (record.get("provider_id") != "loc" or canonical is None
-                        or canonical != record.get("record_id") or canonical != record.get("record_url")
-                        or record.get("source_id") != _source_id(canonical)):
-                    raise ValueError("Only well-formed Library of Congress catalog leads are supported")
+                provider_id = record.get("provider_id")
+                known = lead_identity(provider_id, record.get("record_url")) if isinstance(provider_id, str) else None
+                if (known is None or known != (record.get("record_url"), record.get("source_id"))
+                        or record.get("record_id") != known[0]):
+                    raise ValueError("Only well-formed catalog leads of a connected library are supported")
                 people = case.get("people")
                 if not isinstance(people, list):
                     raise ValueError("Case people must be a list")
