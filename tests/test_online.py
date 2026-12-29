@@ -12,8 +12,8 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from kinship.online import (ArchiveSearchError, LibraryOfCongressSearch,
-                            _NoRedirect, _normalize_response, _transport)
+from kinship.online import (ArchiveSearchError, BnfCatalogSearch, LibraryOfCongressSearch,
+                            _NoRedirect, _bnf_transport, _normalize_response, _transport)
 from kinship.web import Workbench
 
 
@@ -30,6 +30,110 @@ EXAMPLE = {
     "pagination": {"current": 1, "from": 1, "to": 10, "of": 14, "total": 2, "perpage": 10,
                    "previous": None, "next": "https://www.loc.gov/manuscripts/?sp=2"},
 }
+
+
+def bnf_answer(*records, total=None, extra=""):
+    """An invented answer in the form that the BnF documents and that its catalog sent on 2026-12-29."""
+    rows = "".join(f"""<srw:record><srw:recordSchema>dc</srw:recordSchema><srw:recordPacking>xml</srw:recordPacking>
+<srw:recordData><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+{fields}</oai_dc:dc></srw:recordData><srw:recordIdentifier>{ark}</srw:recordIdentifier>
+<srw:recordPosition>{number}</srw:recordPosition></srw:record>""" for number, (ark, fields) in enumerate(records, 1))
+    return f"""\ufeff<?xml version="1.0" encoding="UTF-8"?><srw:searchRetrieveResponse xmlns:srw="http://www.loc.gov/zing/srw/"
+xmlns="http://catalogue.bnf.fr/namespaces/InterXMarc" xmlns:sd="http://www.loc.gov/zing/srw/diagnostic/">
+<srw:version>1.2</srw:version><srw:numberOfRecords>{len(records) if total is None else total}</srw:numberOfRecords>
+<srw:records>{rows}</srw:records>{extra}</srw:searchRetrieveResponse>""".encode("utf-8")
+
+
+BNF_EXAMPLE = bnf_answer(
+    ("ark:/12148/cb00000001a", "<dc:identifier>http://catalogue.bnf.fr/ark:/12148/cb00000001a</dc:identifier>"
+     "<dc:title>Généalogie de la famille\n   Exemple</dc:title><dc:creator>Exemple, Jean (1801-1870). Auteur du texte</dc:creator>"
+     "<dc:publisher>Imprimerie inventée (Hanoï)</dc:publisher><dc:date>1869</dc:date><dc:subject>Exemple (famille)</dc:subject>"),
+    ("ark:/12148/cb00000001a", "<dc:title>The same entry again</dc:title>"),
+    ("https://malicious.example/secret", "<dc:title>Do not show this address</dc:title>"),
+    ("ark:/12148/cb00000002b", ""), total=23)
+
+
+class BnfTests(unittest.TestCase):
+    def client(self, answer=BNF_EXAMPLE):
+        self.sent = []
+        return BnfCatalogSearch(fetch=lambda url: (self.sent.append(url), answer)[1], interval=0)
+
+    def refusal(self, answer, **query):
+        with self.assertRaises(ArchiveSearchError) as ctx:
+            self.client(answer).search(**{"name": "Exemple", "consent": True, **query})
+        self.assertEqual(ctx.exception.as_dict()["provider"], "bnf")
+        return ctx.exception.code
+
+    def test_documented_query_with_place_years_and_page(self):
+        self.client().search(name="Nguyễn Văn An", place="Hà Nội", start_year=1880, end_year=1950,
+                             collection="subject", page=3, consent=True)
+        address, args = self.sent[0].split("?")
+        args = parse_qs(args)
+        self.assertEqual(address, "https://catalogue.bnf.fr/api/SRU")
+        self.assertEqual(args.pop("query"), ['bib.subject all "Nguyễn Văn An" and bib.anywhere all "Hà Nội"'
+                                             ' and bib.publicationdate >= "1880" and bib.publicationdate <= "1950"'])
+        self.assertEqual(args, {"version": ["1.2"], "operation": ["searchRetrieve"], "recordSchema": ["dublincore"],
+                                "startRecord": ["21"], "maximumRecords": ["10"]})
+
+    def test_a_name_cannot_change_the_query(self):
+        self.client().search(name='An" or bib.anywhere any "x\\', place='"', consent=True)
+        self.assertEqual(parse_qs(self.sent[0].split("?")[1])["query"], ['bib.anywhere all "An or bib.anywhere any x"'])
+
+    def test_entries_are_leads_with_address_source_and_date_of_retrieval(self):
+        result = self.client().search(name="Exemple", consent=True)
+        self.assertEqual((result["status"], result["provider"]), ("partial", "Bibliothèque nationale de France"))
+        self.assertEqual(result["omitted_unusable_or_duplicate_rows"], 2)
+        self.assertEqual((result["pagination"]["total"], result["pagination"]["has_next"]), (23, True))
+        first, second = result["results"]
+        self.assertEqual(first["record_url"], "https://catalogue.bnf.fr/ark:/12148/cb00000001a")
+        self.assertEqual(first["source_id"], "BNF-cb00000001a")
+        self.assertEqual(first["title_as_cataloged"], "Généalogie de la famille Exemple")
+        self.assertEqual(first["date_as_cataloged"], "1869")
+        self.assertEqual(first["contributors_as_cataloged"], "Exemple, Jean (1801-1870). Auteur du texte")
+        self.assertEqual(first["description"], "Published by Imprimerie inventée (Hanoï); Exemple (famille)")
+        self.assertIn("Licence Ouverte", first["rights_note"])
+        self.assertEqual(first["retrieved_at_utc"], result["searched_at_utc"])
+        self.assertFalse(first["identity_verified"] or first["record_original_inspected"])
+        self.assertEqual((second["title_as_cataloged"], second["date_as_cataloged"]), ("Untitled catalog item", None))
+
+    def test_nothing_found_is_told_apart_from_an_answer_that_cannot_be_used(self):
+        self.assertEqual(self.client(bnf_answer()).search(name="Exemple", consent=True)["status"], "no_results")
+        self.assertEqual(self.client(bnf_answer(total=4)).search(name="Exemple", consent=True)["status"], "incomplete")
+        diagnostic = "<srw:diagnostics><sd:diagnostic><sd:message>Invented</sd:message></sd:diagnostic></srw:diagnostics>"
+        self.assertEqual(self.refusal(bnf_answer(total=0, extra=diagnostic)), "provider_query_rejected")
+        for unusable in (BNF_EXAMPLE[:-30], b"<html/>", bnf_answer(total="many"), b"\xff\xfe",
+                         b'<!DOCTYPE a [<!ENTITY b "c">]><a>&b;</a>'):
+            with self.subTest(unusable=unusable[:40]):
+                self.assertEqual(self.refusal(unusable), "provider_format")
+
+    def test_nothing_is_sent_without_consent_or_with_a_bad_query(self):
+        self.assertEqual(self.refusal(BNF_EXAMPLE, consent=False), "consent_required")
+        for query in ({"name": '""'}, {"collection": "manuscripts"}, {"collection": []}, {"page": 6}, {"start_year": 1900}):
+            with self.subTest(query=query):
+                self.assertEqual(self.refusal(BNF_EXAMPLE, **query), "invalid_query")
+                self.assertEqual(self.sent, [])
+
+    def test_transport_takes_xml_and_nothing_else(self):
+        class Library(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/xml;charset=UTF-8" if self.path == "/xml" else "text/html")
+                self.end_headers()
+                self.wfile.write(BNF_EXAMPLE)
+
+            def log_message(self, fmt, *args):
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), Library)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            self.assertEqual(_bnf_transport(f"http://127.0.0.1:{server.server_port}/xml"), BNF_EXAMPLE)
+            with self.assertRaises(ArchiveSearchError) as ctx:
+                _bnf_transport(f"http://127.0.0.1:{server.server_port}/page")
+            self.assertEqual(ctx.exception.code, "provider_format")
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 class ProviderTests(unittest.TestCase):
@@ -196,7 +300,9 @@ class HTTPArchiveSearchTests(unittest.TestCase):
     def setUpClass(cls):
         cls.calls = []
         cls.archive = LibraryOfCongressSearch(fetch=lambda url: (cls.calls.append(url), EXAMPLE)[1], interval=0)
-        cls.server = Workbench(("127.0.0.1", 0), archive_client=cls.archive)
+        cls.bnf_calls = []
+        cls.bnf = BnfCatalogSearch(fetch=lambda url: (cls.bnf_calls.append(url), BNF_EXAMPLE)[1], interval=0)
+        cls.server = Workbench(("127.0.0.1", 0), archive_clients=[cls.bnf, cls.archive])
         cls.host = f"http://127.0.0.1:{cls.server.server_port}"
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -220,7 +326,8 @@ class HTTPArchiveSearchTests(unittest.TestCase):
     def test_provider_catalog_and_explicit_search(self):
         status, providers = self.request("/api/archive-providers")
         self.assertEqual(status, 200)
-        self.assertEqual(providers["providers"][0]["id"], "loc")
+        self.assertEqual([(p["id"], p["status"]) for p in providers["providers"]],
+                         [("bnf", "available_when_online"), ("loc", "refused_this_program")])
         before = len(self.calls)
         status, result = self.request("/api/search-archives", {"provider_id": "loc", "name": "Jason Huang", "consent": True})
         self.assertEqual(status, 200)
@@ -228,10 +335,26 @@ class HTTPArchiveSearchTests(unittest.TestCase):
         self.assertTrue(result["record_search_executed"])
         self.assertEqual(len(result["results"]), 2)
 
+    def test_a_search_goes_only_to_the_chosen_library_and_its_lead_can_be_compared(self):
+        before = len(self.calls)
+        status, result = self.request("/api/search-archives", {"provider_id": "bnf", "name": "Exemple", "consent": True})
+        self.assertEqual((status, result["provider_id"]), (200, "bnf"))
+        self.assertEqual((len(self.bnf_calls), len(self.calls)), (1, before))
+        case = self.request("/api/demo")[1]["case"]
+        lead = result["results"][0]
+        question = {"case": case, "person_id": case["people"][0]["id"], "record": lead}
+        status, body = self.request("/api/compare-catalog-lead", question)
+        self.assertEqual((status, body.get("identity_verified")), (200, False), body)
+        for forged in ({"provider_id": "loc"}, {"provider_id": ["bnf"]}, {"source_id": "BNF-cb00000009z"},
+                       {"record_url": "https://catalogue.bnf.fr.evil.example/ark:/12148/cb00000001a"}):
+            with self.subTest(forged=forged):
+                self.assertEqual(self.request("/api/compare-catalog-lead", dict(question, record=dict(lead, **forged)))[0], 400)
+
     def test_http_blocks_without_consent_or_wrong_provider(self):
         before = len(self.calls)
         for data in ({"provider_id": "loc", "name": "Jason Huang", "consent": False},
-                     {"provider_id": "random", "name": "Jason Huang", "consent": True}):
+                     {"provider_id": "random", "name": "Jason Huang", "consent": True},
+                     {"provider_id": ["loc"], "name": "Jason Huang", "consent": True}):
             status, response = self.request("/api/search-archives", data)
             self.assertEqual(status, 400)
             self.assertIn("code", response)
